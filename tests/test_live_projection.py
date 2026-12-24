@@ -69,6 +69,21 @@ class LiveProjectionTests(unittest.TestCase):
         self.state['selectedSource'] = 'A'
         self.assertEqual(self.project()['effectiveSource'], 'A')
 
+    def test_centered_serato_only_uses_a_single_observed_loaded_deck(self):
+        self.state.update(videoFader=.5, autoSide=None)
+        self.assertEqual(self.project()['effectiveSource'], 'A')
+        self.assertEqual(self.state['selection']['selectionBasis'], 'single-deck')
+        self.raw['B']['path'] = 'also loaded'
+        self.assertEqual(self.project()['effectiveSource'], 'none')
+        self.raw['B']['path'] = ''
+        self.state.update(autoLyrics=False)
+        self.assertEqual(self.project()['effectiveSource'], 'A')
+        self.state.update(autoLyrics=True, selectedSource='B')
+        self.assertEqual(self.project()['effectiveSource'], 'none')
+        self.state.update(selectedSource='auto')
+        self.raw.pop('B')
+        self.assertEqual(self.project()['effectiveSource'], 'none')
+
     def test_expired_fader_or_file_replacement_hides_lyrics(self):
         self.assertTrue(self.project()['lyric']['visible'])
         self.state['faderValidUntilNs'] = self.now - 1

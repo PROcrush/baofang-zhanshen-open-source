@@ -53,6 +53,7 @@ def main():
         controller = Controller(root, runtime)
         renderer = FileController(root, runtime)
         engine, window = load(controller, 'Main.qml')
+        window.setProperty('simpleLive', False)
         output_engine, output = load(renderer, 'Program.qml')
 
         def press(name):

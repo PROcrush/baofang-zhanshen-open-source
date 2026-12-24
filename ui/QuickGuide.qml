@@ -36,7 +36,7 @@ Dialog {
                 { page: 1, title: "准备今晚的歌", action: "歌曲库",
                   detail: "导入演出用的音频版本，核验后加入今晚歌单。批量识别前先选范围，确认曲目与费用后再启动。已有匹配歌词可离线复用。" },
                 { page: 0, title: "跟随打碟机", action: "现场联动",
-                  detail: "演示回放只用于练习。演出时选择 DJ 来源，确认盘号和歌词版本。选择显示器、打开客屏，再到电视前核对画面。用 Ctrl+H 隐藏或恢复现场歌词。" }
+                  detail: "在简洁模式选择 DJ 来源和盘号，核对歌词再开客屏。默认隐藏英文整行，可在下方取消。点“更多设置”调整字体、同步和客屏内容。" }
             ]
             delegate: ColumnLayout {
                 required property var modelData

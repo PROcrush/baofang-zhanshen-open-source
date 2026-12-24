@@ -44,6 +44,7 @@ def main():
         engine.load(QUrl.fromLocalFile(str(root/'ui/Main.qml')))
         assert engine.rootObjects()
         window = engine.rootObjects()[0]
+        window.setProperty('simpleLive', False)
         window.resize(1000,700)
 
         def press(name):

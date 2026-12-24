@@ -12,9 +12,10 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Property, QProcess, QTimer, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
 
-from app.lyrics import project_lyrics
+from app.lyrics import live_lyric_view, project_lyrics
 from app.lyric_cache import atomic_bytes, lyric_source_label, read_bytes
 from app.clock import monotonic_ns
+from app.automatic_lyrics import AutomaticLyrics
 from app.messages import (MAX_PROGRAM_BYTES, accept_snapshot, accept_serato_frame, encode_program_json,
                           program_timeline_path, read_program_payload, validate_program_timelines)
 from app.native import NativeClock
@@ -28,7 +29,7 @@ from app.styles import DEFAULT_STYLE, changed_style, traditional_style, validate
 from app.live_settings import MAX_OFFSET_TRACKS, validate_offsets, validate_output_target, screen_options, place_output, tap_offset
 from app.live_settings import INPUT_MODES, input_mode_state, load_live_session, save_live_session
 from app.setlist import Setlist
-from app.duet import duet_view, singer_at
+from app.duet import singer_at
 from app.showlog import ShowLog
 from app.guest_inbox import MAX_QUEUE, GuestInbox, clean_text, lan_address, write_qr
 from app.wish_relay_client import WishRelayClient
@@ -80,7 +81,8 @@ def initial_state():
             'guestMessage': {'text': '', 'visible': False}, 'guestInbox': [],
             'guestQr': {'running': False, 'url': '', 'image': '', 'onScreen': False},
             'guestRelayConfigured': False, 'guestRelayStatus': '', 'guestRelayCloseStatus': '',
-            'duetColors': False, 'midi': {'rows': [], 'ports': [], 'port': '', 'connected': False},
+            'duetColors': False, 'hideEnglish': True, 'autoLyrics': True, 'lyricJobs': {},
+            'midi': {'rows': [], 'ports': [], 'port': '', 'connected': False},
             'screenLayers': default_layers(), 'logoImageUrl': '', 'screenLayerNotice': '',
             'screenTextValidUntilNs': 0, 'screenTextRemaining': 0, 'guestMessageRemaining': 0, 'guestMessageValidUntilNs': 0,
             'screenContentLibrary': default_library(),
@@ -100,6 +102,7 @@ def expire_screen_content(state, now):
 
 def project_state(state, raw, timelines, clock, now, *, timeline_checks=None):
     result = copy.deepcopy({key: value for key, value in state.items() if key not in STATE_COLLECTIONS})
+    result['hideEnglish'] = state.get('hideEnglish') is not False
     expire_screen_content(result, now)
     result.update({key: state[key] for key in STATE_COLLECTIONS if key in state})
     if result.get('bridgeRunning') is False:
@@ -141,6 +144,9 @@ def project_state(state, raw, timelines, clock, now, *, timeline_checks=None):
         if result.get('mode') == 'rekordbox_ax' and not identity_ready and fresh_observation:
             result['deck' + key]['cacheLabel'] = deck.get('bindingMessage', '请确认此盘实际歌曲文件')
         if result.get('mode') == 'serato' and fresh_observation and identity_ready:
+            correction = (timeline or {}).get('correction')
+            changes = correction.get('changes') if isinstance(correction, dict) and correction.get('automaticSearch') else None
+            result['deck' + key]['autoFixed'] = len(changes) if isinstance(changes, list) else 0
             match_reason = deck.get('lyricMatchReason')
             if match_reason == 'ambiguous':
                 detail = '同一音频有多个歌词版本 · 请在曲库选择'
@@ -155,6 +161,17 @@ def project_state(state, raw, timelines, clock, now, *, timeline_checks=None):
         selection = select_lyric_source(selected, result.get('videoFader', -1), result.get('autoSide'), sources,
                     video_fader_ready=now <= result.get('faderValidUntilNs', 0),
                     left_source=result.get('faderLeftSource', 'A'), right_source=result.get('faderRightSource', 'B'))
+        if (not rekordbox and selection['reasonCode'] == 'center_without_history'
+                and set(raw) == {'A', 'B'} and all(valid.values())):
+            loaded = [side for side in raw if raw[side].get('path')]
+            if len(loaded) == 1:
+                # Only a centered, unassigned fader with one confirmed empty
+                # deck can use this fallback. Never seed fader hysteresis.
+                side = loaded[0]
+                selection = select_lyric_source(side, result['videoFader'], None, sources)
+                selection.update(selectionBasis='single-deck', diagnosticSource='single-deck:' + side)
+                if selection['effectiveSource'] == side:
+                    selection['reason'] = '推子居中，跟随唯一已装载的歌曲'
         if rekordbox:
             selection['reason'] = selection['reason'].replace('视频推子', 'rekordbox 混音推子').replace('视频盘', '混音盘')
             if selection['selectionBasis'] == 'video-fader':
@@ -189,11 +206,13 @@ def project_state(state, raw, timelines, clock, now, *, timeline_checks=None):
         traditional = style.get('lineMode') == 'karaoke' and style.get('outputMode') != 'dynamic'
         timeline = timelines.get(deck['versionId'])
         duet = bool(result.get('duetColors')) and timeline is not None
-        if duet:
-            timeline = duet_view(timeline)
-        result['lyric'] = project_lyrics(timeline, deck['positionMs'] - offset,
+        view = live_lyric_view(timeline, hide_english=result['hideEnglish'], duet=duet,
+                               cache=timeline_checks.get(effective) if timeline_checks is not None else None)
+        result['lyric'] = project_lyrics(view, deck['positionMs'] - offset,
                                        traditional=traditional, sweep=style.get('sweepMode') != 'sentence')
-        result['lyric']['singer'] = singer_at(timeline, deck['positionMs'] - offset) if duet else None
+        result['lyric']['singer'] = singer_at(view, deck['positionMs'] - offset) if duet else None
+        if view and timeline['segments'] and not view['segments']:
+            result['lyric']['allEnglishHidden'] = True
     else:
         result['lyric'] = project_lyrics(None, 0)
     if live:
@@ -278,8 +297,9 @@ class Controller(QObject):
             self._state['outputDestination'] = settings['outputDestination']
         if self._state['mode'] in ('rekordbox', 'rekordbox_ax'):
             self._state['outputDestination'] = 'standalone'
-        if type(settings.get('duetColors')) is bool:
-            self._state['duetColors'] = settings['duetColors']
+        for key in ('duetColors', 'hideEnglish', 'autoLyrics'):
+            if type(settings.get(key)) is bool:
+                self._state[key] = settings[key]
         self.refreshOutputScreens()
         from PySide6.QtGui import QGuiApplication
         application = QGuiApplication.instance()
@@ -309,6 +329,7 @@ class Controller(QObject):
         from app.preparation import PreparationManager
         self.preparation = PreparationManager(self.root, self.runtime, self.library, self.timelines,
                                              self.preparation_changed, self.preparation_timeline)
+        self.automatic_lyrics = AutomaticLyrics(self)
         self.refresh_preparation()
         # Publish an empty, hidden projection before any reader or renderer can
         # see a previous process's program.json. Observations are always fresh.
@@ -610,6 +631,8 @@ class Controller(QObject):
     @Slot()
     def stopBridge(self):
         self._state['bridgeRunning'] = False
+        if hasattr(self, 'automatic_lyrics'):
+            self.automatic_lyrics.poll()
         if self.bridge.state() != QProcess.ProcessState.NotRunning:
             self.bridge.terminate()
             if not self.bridge.waitForFinished(500):
@@ -650,7 +673,7 @@ class Controller(QObject):
             if len(line) > 65536:
                 continue
             try:
-                pending_paths = []
+                pending_paths = {}
                 message = json.loads(line)
                 if not isinstance(message, dict):
                     raise ValueError('接入消息必须是对象')
@@ -681,16 +704,19 @@ class Controller(QObject):
                     fresh = rekordbox or message['capturedNs'] <= monotonic_ns() <= message['validUntilNs']
                     for deck in candidate_raw.values():
                         path = deck['path']
-                        deck['errorText'] = self.file_errors.get(path, '')
+                        deck['errorText'] = ''
                         if fresh and path and not deck['identityReady']:
                             path = str(Path(path).resolve())
+                            if path in self.index_pending or path in pending_paths:
+                                continue
                             try:
                                 signature = file_signature(path)
                             except OSError:
                                 signature = None
-                            if (path not in self.index_pending and path not in pending_paths and
-                                    (path not in self.failed_file_signatures or self.failed_file_signatures[path] != signature)):
-                                pending_paths.append(path)
+                            if path in self.failed_file_signatures and self.failed_file_signatures[path] == signature:
+                                deck['errorText'] = self.file_errors.get(path) or '文件核验失败'
+                            else:
+                                pending_paths[path] = signature
                     fader = message['fader']
                     candidate_state.update(videoFader=fader['normalized'] if fader else -1.0,
                                faderValidUntilNs=message['validUntilNs'] if fader else 0,
@@ -710,7 +736,7 @@ class Controller(QObject):
                 candidate_state['bridgeEpoch'] = message['epoch']
                 candidate_state['bridgeSequence'] = message['sequence']
                 self.raw, self._state = candidate_raw, candidate_state
-                for path in pending_paths:
+                for path, signature in pending_paths.items():
                     try:
                         if self._state['mode'] == 'serato':
                             self.index_audio(path, register=False)
@@ -718,6 +744,7 @@ class Controller(QObject):
                             self.index_audio(path)
                     except Exception as exc:
                         self.file_errors[path] = str(exc)
+                        self.failed_file_signatures[path] = signature
                         self.notice('已接受播放观测；文件核验排队失败：' + str(exc))
             except (ValueError, KeyError, TypeError) as exc:
                 if self._state['mode'] in ('serato', 'rekordbox', 'rekordbox_ax'):
@@ -1337,6 +1364,40 @@ class Controller(QObject):
         self.take_wish(wish_id)
         self.stateChanged.emit()
 
+    @Slot(bool)
+    def setAutoLyrics(self, enabled):
+        previous = self._state.get('autoLyrics', True)
+        self._state['autoLyrics'] = bool(enabled)
+        try:
+            self.save_settings()
+        except OSError as exc:
+            self._state['autoLyrics'] = previous
+            self.notice('自动找词设置未保存：' + str(exc))
+            return
+        self.automatic_lyrics.poll()
+        self.tick()
+
+    @Slot()
+    def retryAutoLyrics(self):
+        side = self._state.get('lyricAdjustmentDeck')
+        deck = self.raw.get(side, {})
+        self.automatic_lyrics.stopped.pop(deck.get('versionId'), None)
+        self.automatic_lyrics.poll()
+        self.tick()
+
+    @Slot(bool)
+    def setHideEnglish(self, enabled):
+        previous = self._state.get('hideEnglish', True)
+        self._state['hideEnglish'] = bool(enabled)
+        try:
+            self.save_settings()
+        except OSError as exc:
+            self._state['hideEnglish'] = previous
+            self.notice('英文歌词设置未保存：' + str(exc))
+            return
+        self._state['notice'] = '已隐藏纯英文歌词，保留中英混合句' if enabled else '已恢复显示英文歌词'
+        self.tick()
+
     # ---- 对唱分色 ----
     @Slot(bool)
     def setDuetColors(self, enabled):
@@ -1495,8 +1556,9 @@ class Controller(QObject):
                 merged = dict(self._state.get('lyricOffsets', {}))
                 merged.update(values.get('lyricOffsets') or {})
                 self._state['lyricOffsets'] = validate_offsets(dict(list(merged.items())[:MAX_OFFSET_TRACKS]))
-                if type(values.get('duetColors')) is bool:
-                    self._state['duetColors'] = values['duetColors']
+                for key in ('duetColors', 'hideEnglish'):
+                    if type(values.get(key)) is bool:
+                        self._state[key] = values[key]
                 self.save_settings()
                 restored.append('设置')
             if isinstance(settings.get('setlist.json'), dict):
@@ -1614,7 +1676,9 @@ class Controller(QObject):
         style = self._state.get('style', {})
         traditional = style.get('lineMode') == 'karaoke' and style.get('outputMode') != 'dynamic'
         current = self._state.get('lyricOffsets', {}).get(version, 0)
-        found = tap_offset(self.timelines.get(version), position, current, traditional=traditional)
+        view = live_lyric_view(self.timelines.get(version), hide_english=self._state.get('hideEnglish', True),
+                               duet=self._state.get('duetColors', False))
+        found = tap_offset(view, position, current, traditional=traditional)
         if not found:
             self.notice('附近没有句子开头，请在一句刚开唱时再按')
             return
@@ -1644,10 +1708,12 @@ class Controller(QObject):
     @Slot(bool)
     def setOfflineOnly(self, enabled):
         self.preparation_action('set_offline_only', enabled)
+        if hasattr(self, 'automatic_lyrics'):
+            self.automatic_lyrics.poll()
         self.refresh_offline_library()
         if enabled and self.wish_relay.active:
             self.wish_relay.stop('idle', '离线演出已开启，公网二维码已收起')
-        self.notice('离线演出已开启：云请求已停止，歌词只从本机缓存读取' if enabled else
+        self.notice('离线演出已开启：仅从本机查词和识别，已停止云请求' if enabled else
                     '已退出离线演出；新的云识别仍需审阅计划并手动启动')
 
     @Slot()
@@ -2262,7 +2328,9 @@ class Controller(QObject):
                                          'style': self._state['style'], 'lyricOffsets': self._state['lyricOffsets'],
                                          'outputTarget': self._state['outputTarget'],
                                          'outputDestination': self._state.get('outputDestination', 'standalone'),
-                                         'duetColors': bool(self._state.get('duetColors'))}, ensure_ascii=False))
+                                         'duetColors': bool(self._state.get('duetColors')),
+                                         'autoLyrics': self._state.get('autoLyrics') is not False,
+                                         'hideEnglish': self._state.get('hideEnglish') is not False}, ensure_ascii=False))
         os.replace(temporary, self.settings_path)
 
     @Slot(str, 'QVariant')
@@ -2460,7 +2528,7 @@ class Controller(QObject):
         self.start_next_index()
 
     def start_next_index(self):
-        if self.jobs:
+        if self.shutting_down or self.jobs:
             return
         while self.index_queue:
             entry = self.index_queue.pop(0)
@@ -2476,20 +2544,29 @@ class Controller(QObject):
         process.setWorkingDirectory(str(self.root))
         process.setProgram(sys.executable)
         process.setArguments(['-m', 'worker.index_audio', path])
-        if entry['register']:
-            self.library.record_job(job, 'running', {'path': path, 'type': 'file_identity'})
+        deadline = QTimer(process)
+        deadline.setSingleShot(True)
+        settled = False
         entry['started'] = True
         try:
             signature = file_signature(path)
         except OSError:
             signature = None
-        def finished(code, *_):
-            if self.shutting_down:
-                process.deleteLater()
+        def finished(code, *_, failure=''):
+            nonlocal settled
+            if settled:
                 return
+            settled = True
+            deadline.stop()
             try:
+                if self.shutting_down:
+                    return
+                if failure:
+                    if process.state() != QProcess.ProcessState.NotRunning:
+                        process.kill()
+                    raise ValueError(failure)
                 response = json.loads(bytes(process.readAllStandardOutput()))
-                if not response['ok']:
+                if code or not response['ok']:
                     raise ValueError(response.get('error', '文件核验失败'))
                 track = response['track']
                 if not proof_is_current(track, path):
@@ -2518,19 +2595,38 @@ class Controller(QObject):
                     self.notice(str(exc))
                 for callback in entry['errorCallbacks']:
                     callback(str(exc))
-            self.jobs.remove(process)
-            del self.index_pending[path]
-            process.deleteLater()
-            self.start_next_index()
+            finally:
+                self.jobs.remove(process)
+                del self.index_pending[path]
+                if process.state() == QProcess.ProcessState.NotRunning:
+                    process.deleteLater()
+                else:
+                    # A killed worker may take time to exit. Never wait on the UI thread.
+                    process.finished.connect(process.deleteLater)
+                if self.index_queue and not self.shutting_down:
+                    QTimer.singleShot(0, self.start_next_index)
             if entry['register']:
                 self.refresh_library()
             self.refresh_preparation()
             self.stateChanged.emit()
+
+        def failed_start(error):
+            if error == QProcess.ProcessError.FailedToStart:
+                finished(-1, failure='无法启动文件核验进程，请重新导入歌曲')
+
         process.finished.connect(finished)
+        process.errorOccurred.connect(failed_start)
+        deadline.timeout.connect(lambda: finished(-1, failure='文件核验超时，请检查文件是否已下载到本机后重新导入'))
         self.jobs.append(process)
-        process.start()
-        if entry['register']:
-            self.notice('后台正在计算实际文件身份，演出画面继续运行')
+        try:
+            if entry['register']:
+                self.library.record_job(job, 'running', {'path': path, 'type': 'file_identity'})
+                self.notice('后台正在计算实际文件身份，演出画面继续运行')
+            # Allow for FFmpeg's 30 s limit plus file access and interpreter startup.
+            deadline.start(45_000)
+            process.start()
+        except Exception as exc:
+            finished(-1, failure=str(exc) or '无法启动文件核验进程')
 
     @Slot()
     def importTimeline(self):
@@ -2695,6 +2791,7 @@ class Controller(QObject):
 
     def shutdown(self):
         self.shutting_down = True
+        self.automatic_lyrics.shutdown()
         self.timer.stop()
         self.inbox.stop()
         self.wish_relay.stop(notify=False)

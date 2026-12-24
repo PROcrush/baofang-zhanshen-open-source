@@ -7,6 +7,7 @@ ScrollView {
     required property var settings
     readonly property bool editableShadow: !!settings.shadowEnabled && !(settings.lineMode === "karaoke" && settings.outputMode !== "dynamic")
     required property bool duet
+    property bool hideEnglish: true
     signal presetsRequested()
     readonly property var fonts: ["PingFang SC", "Heiti SC", "Songti SC", "Helvetica Neue", "Arial"]
     readonly property var effects: ["none", "dissolve", "ripple", "rgb-split", "glitch"]
@@ -72,6 +73,7 @@ ScrollView {
             title: "扫色方式"
             DarkCheckBox { objectName: "liveLyricSweep"; text: "歌词走带 · 跟唱扫色"; checked: inspector.settings.sweepMode !== "sentence"; onClicked: controller.setLyricSweep(checked); Accessible.onToggleAction: controller.setLyricSweep(inspector.settings.sweepMode === "sentence") }
             DarkCheckBox { objectName: "liveDuetColors"; text: "对唱分色"; checked: inspector.duet; onClicked: controller.setDuetColors(checked) }
+            EnglishLyricsToggle { objectName: "proHideEnglish"; hideEnglish: inspector.hideEnglish }
             ActionButton {
                 objectName: "liveStyleSettings"; Layout.fillWidth: true; text: "字幕特效"; hint: "选择颜色预设或调整字幕效果"
                 background: Rectangle { radius: 6; border.color: parent.activeFocus ? Theme.focus : Theme.hairlineStrong; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#8525a3" } GradientStop { position: 1; color: "#226fa5" } } }

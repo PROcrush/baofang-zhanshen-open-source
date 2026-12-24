@@ -20,6 +20,7 @@ ApplicationWindow {
     palette.base: Theme.surface
     property var appState: controller ? controller.state : ({})
     property int currentPage: 0
+    property bool simpleLive: true
     readonly property bool narrow: width < 1180
     readonly property bool replay: appState.inputMode ? appState.inputMode === "replay" : appState.mode === "replay"
     readonly property bool liveHidden: appState.selectedSource === "none"
@@ -317,6 +318,7 @@ ApplicationWindow {
         WorkbenchBar {
             id: workBar
             Layout.fillWidth: true; Layout.preferredHeight: implicitHeight
+            simpleLive: app.currentPage === 0 && app.simpleLive
             page: app.currentPage; liveStatus: app.liveChipText; liveTone: app.liveChipTone
             lyricsHidden: app.liveHidden
             liveDetail: livePanel.outputTitle + " · " + livePanel.outputDetail
@@ -357,6 +359,8 @@ ApplicationWindow {
                 currentIndex: app.currentPage
                 LivePanel {
                     id: livePanel; commandHost: workBar.commandHost
+                    simpleMode: app.simpleLive
+                    onRequestSimpleMode: function(value) { app.simpleLive = value }
                     onApiRequested: app.currentPage = 7
                     stateData: app.appState
                     onEditorRequested: app.currentPage = 5
@@ -375,7 +379,7 @@ ApplicationWindow {
                 APISettingsPanel { id:apiPanel }
             }
             Rectangle {
-                visible: app.currentPage!==5
+                visible: app.currentPage!==5 && !(app.currentPage===0 && app.simpleLive)
                 Layout.fillWidth: true; Layout.preferredHeight: 26
                 color: Theme.sunken
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.stroke }

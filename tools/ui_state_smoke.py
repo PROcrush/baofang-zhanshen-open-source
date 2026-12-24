@@ -241,6 +241,7 @@ def main():
         engines.append(engine)
         windows.append(engine.rootObjects()[0])
     main_window, program_window = windows
+    main_window.setProperty('simpleLive', False)
     if args.small:
         main_window.setWidth(1000)
         main_window.setHeight(700)

@@ -44,6 +44,7 @@ def main():
         engine.load(QUrl.fromLocalFile(str(root / 'ui/Main.qml')))
         assert engine.rootObjects()
         window = engine.rootObjects()[0]
+        window.setProperty('simpleLive', False)
         view = QQuickView()
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         view.setColor(Qt.GlobalColor.transparent)

@@ -20,6 +20,7 @@ Rectangle {
     readonly property string cacheText: deck.cacheLabel || (cacheState === "ready" ? "缓存就绪" : cacheState === "preparing" ? "准备中" : cacheState === "suspended" ? "已挂起" : cacheState === "error" ? "准备失败" : "待准备")
     readonly property string cacheSummary: {
         if (!deck.valid) return "等待曲目状态"
+        if (card.emptyDeck) return "等待上歌"
         if (versionConflict) return "版本待核对"
         if (cacheState === "ready") {
             if (!deck.lyricSource) return deck.needsReview ? "歌词待复核" : "歌词已就绪"
@@ -32,6 +33,7 @@ Rectangle {
         return cacheState === "suspended" ? "准备已挂起" : "等待核验"
     }
     signal loadRequested()
+    readonly property bool emptyDeck: !replay && !observedOnly && deck.valid === true && !deck.path && deck.title === "未加载曲目"
     signal preparationRequested()
     signal versionRequested()
     signal confirmRequested()
@@ -105,10 +107,10 @@ Rectangle {
                 objectName: "deckCache-" + card.deckId
                 implicitHeight: card.dense ? 22 : 24
                 text: card.cacheSummary
-                tone: !card.deck.valid ? "muted" : card.cacheState === "error" ? "red" : card.cacheState === "ready" && !card.deck.needsReview && !card.versionConflict ? "green" : "amber"
+                tone: !card.deck.valid || card.emptyDeck ? "muted" : card.cacheState === "error" ? "red" : card.cacheState === "ready" && !card.deck.needsReview && !card.versionConflict ? "green" : "amber"
                 Accessible.description: card.cacheText
                 ToolTip.visible: cacheHover.containsMouse
-                ToolTip.text: card.deck.bindingMessage || card.deck.errorText || card.cacheText
+                ToolTip.text: card.emptyDeck ? "请在 DJ 软件中加载曲目" : card.deck.bindingMessage || card.deck.errorText || card.cacheText
                 MouseArea { id: cacheHover; anchors.fill: parent; acceptedButtons: Qt.NoButton; hoverEnabled: true }
             }
             Item { Layout.fillWidth: true }

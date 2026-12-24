@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "9ad111d1b116fcd1ee944eedd7cdb6f508f157f3",
+  "sourceRevision": "f42b6cc9357ce31bba27178f351d80c3e1ad6366",
   "files": [
     {
       "path": ".gitignore",
@@ -24,7 +24,7 @@
     },
     {
       "path": "DESIGN.md",
-      "sha256": "52467b573367dd9e1508461be8b9c954c3a3b41ea13b57b9bc7decd121e02ac8"
+      "sha256": "129766e92a05809a6196d56bec395607f236ef958bb368f4d41a9c004fecd610"
     },
     {
       "path": "LICENSE",
@@ -32,11 +32,11 @@
     },
     {
       "path": "PRODUCT.md",
-      "sha256": "bf6960e6db46fb536a16518dcaca28b083eedd22709175727053cbf1ef4be65a"
+      "sha256": "3b33e3be7ccb9a42e4e847ffa2fb413a67aff823a717cede696790e1bbeb7c50"
     },
     {
       "path": "README.md",
-      "sha256": "ab34cc7e0ce961de544028075cbaa92a32510baf639af9c957671a94133d4110"
+      "sha256": "76eafe5883ef15ddd59b326eaa8a016cb90845d1338a6d4d2993a32517e7dc26"
     },
     {
       "path": "SECURITY.md",
@@ -48,11 +48,15 @@
     },
     {
       "path": "app/__init__.py",
-      "sha256": "025287e188990a63dce8007567839027737bfb68bd879e9dc2a6ac47c80f624f"
+      "sha256": "d942095d0b7a140e592f1ca050da98b7279ed895f918a9d8f6bc54c5e07919ec"
     },
     {
       "path": "app/ai_settings.py",
       "sha256": "57bb6bb50b09fdd57e26d3bf00a1d0f604faa515d9d80677ab9ebf45acf1db2d"
+    },
+    {
+      "path": "app/automatic_lyrics.py",
+      "sha256": "550894b588674f0de19078ed2ac32bc7b139fd6e3851d04c94ab1d564b288da2"
     },
     {
       "path": "app/clock.py",
@@ -64,7 +68,7 @@
     },
     {
       "path": "app/controller.py",
-      "sha256": "2ab39879d78ae1c2551839ddf3123a20ece87c51b956d1ae4047285aaea09ee6"
+      "sha256": "0a0e08055c3be0bf2a81a465fc1c67cfbc176b4c522d3c7c81b3ef870bf4b16c"
     },
     {
       "path": "app/credentials.py",
@@ -112,7 +116,7 @@
     },
     {
       "path": "app/lyrics.py",
-      "sha256": "0603d5302f3f358475646afa1677a0b838bf1c9904941dec058fee61c99b0391"
+      "sha256": "8103d7ec1c7764cc481a938c80b1fe14eff97aeff4077f41e704d170cfe9e758"
     },
     {
       "path": "app/main.py",
@@ -120,7 +124,7 @@
     },
     {
       "path": "app/messages.py",
-      "sha256": "8a3efffa8edb965776cb4975fc7892b3906ef4ce63239867491003828a0aafeb"
+      "sha256": "73ed7a2c1ca70ecd10dd18d3a73eddd3efd226076fb8b38f3ed5a2dc33b62199"
     },
     {
       "path": "app/midi_control.py",
@@ -268,11 +272,11 @@
     },
     {
       "path": "docs/macOS使用手册.md",
-      "sha256": "75350449bc0061011b71b5afc5e5ec4de10a100a8427085f1f60ae1153c121c5"
+      "sha256": "fb82d40b7cd44e9a9b5a5d534ab82c74e7e5b5d6df7244645d3657549ca9ff81"
     },
     {
       "path": "docs/macOS构建说明.md",
-      "sha256": "0a1cd266427d9bf3d64101652376fddd8ec2731512f2c1c5a35379cd1d90c664"
+      "sha256": "aa506c4ca744a7be6fb0ccb4a2288ce060d0a2166a2c070ad542d2b4bb88a24a"
     },
     {
       "path": "docs/open-source/AGENTS.md",
@@ -284,7 +288,7 @@
     },
     {
       "path": "docs/open-source/README.md",
-      "sha256": "5ba1fba65e3bcff4f8d6c1441ccca7d01670b90033d68562177aa480eff7b5b9"
+      "sha256": "71074277e11801cfe0bc41a5ed605c002f5698159658266c01ee91cadc3276e4"
     },
     {
       "path": "docs/主程序重开现场状态恢复-20261103.md",
@@ -507,6 +511,14 @@
       "sha256": "80c358aeffbd47f042487d7700c80de65c51804204475604e08bd969201aa33b"
     },
     {
+      "path": "tests/test_auto_correct.py",
+      "sha256": "bb82acd1aa563f8f2057b7b9b31b902c7cbb70bb7e92d1b10bae552b9819040a"
+    },
+    {
+      "path": "tests/test_automatic_lyrics.py",
+      "sha256": "2666e219a522f1fbb45f7110ec5f40bc410b564c5b5fb2a8984f119187ecf90f"
+    },
+    {
       "path": "tests/test_bailian.py",
       "sha256": "d94e4d744a708e084ed951e5f7e2db34c8ca275c5502ce690a17109643822691"
     },
@@ -551,12 +563,20 @@
       "sha256": "24cadd82ab98e6dab273a947a2d640bb7959098498dfb0b4f3e87eaf27770221"
     },
     {
+      "path": "tests/test_index_guard.py",
+      "sha256": "d2152bae898913a7e78ec296aed803f2b43a70116d10b5158f84c7fb8e00fc11"
+    },
+    {
       "path": "tests/test_live_controls.py",
       "sha256": "7214237d24208f692af56121d6c05cf14c509cf7fb0de3532029cb8bb4a68430"
     },
     {
       "path": "tests/test_live_effects.py",
       "sha256": "bd8e4431b493e25ccce25d0c779042de80db29704c6084360e97845e439c0a53"
+    },
+    {
+      "path": "tests/test_live_english.py",
+      "sha256": "1988dd43dd78508995036b33766476dca686f74ddcb1bbdd493f3ec2b478a898"
     },
     {
       "path": "tests/test_live_extras.py",
@@ -567,12 +587,24 @@
       "sha256": "39cd4cf02fe6f310d48979c8d8718825218b3b9274860040e3c298f85f6ee3dd"
     },
     {
+      "path": "tests/test_live_lyrics_worker.py",
+      "sha256": "8b6fb71ed5c928b383ccd8071e9c9e4a96b82631b8eb4535327d214958dd749c"
+    },
+    {
       "path": "tests/test_live_projection.py",
-      "sha256": "fb0fb371e8032e965e3ff360ff0e2a32bad7e6bc94c9f78271a6dbf2602a8930"
+      "sha256": "88e56442f127debd1163bd1d245cd383873ec50efbaf9b6a0ce5579aea380583"
     },
     {
       "path": "tests/test_live_restart.py",
       "sha256": "fd0073fe7f57fd2a11283c7f721aa44f510e22ac8b8409949fb789eea2c739a8"
+    },
+    {
+      "path": "tests/test_live_transcribe.py",
+      "sha256": "256365280d1c0fe9a1f11f4aa884c5f0764eb479f394d6aa69f12473ab08e928"
+    },
+    {
+      "path": "tests/test_local_lyric_sources.py",
+      "sha256": "77ac2667a628b27f937ac60e87534340eafe4c6f7050dbf942d6de632e5d9e30"
     },
     {
       "path": "tests/test_local_subtitles.py",
@@ -780,7 +812,7 @@
     },
     {
       "path": "tools/check_console_layout.py",
-      "sha256": "762b1b103d5afd4971a5d40e4a5575b4e0ea08efb331912f88b1145103380edb"
+      "sha256": "73d1d31180fb32ea92c610b89966eedfc44ab4fc12d3cb35197bbdbb4f0c4cbb"
     },
     {
       "path": "tools/check_keychain.py",
@@ -792,23 +824,27 @@
     },
     {
       "path": "tools/check_live_extras.py",
-      "sha256": "0bbac7f74aefc9f1f4d9902de01472b8e54d5f5af2994193e6a6ab1938b8730e"
+      "sha256": "9ba76d05cf6484265fb22a0ec459a91a8ee7d5ba5672493a953604d85df1a965"
     },
     {
       "path": "tools/check_live_karaoke.py",
-      "sha256": "af3ba1ef78c2c1255e9653a529145650dba94a6aed3be6bda9fed555858f58d2"
+      "sha256": "11ab687dfc82ceeb42f18d92e6a329ae2731b8103c07acf4bfedea76c6fa2712"
     },
     {
       "path": "tools/check_live_restart.py",
-      "sha256": "e21ebe96f54d5902f295f0fb81a5c990148b5af9ed2b8d7b33955e8b7f6df16c"
+      "sha256": "304a4861913a71160a49d9602137abfffba6941e2817806115f452ce4865ba4e"
+    },
+    {
+      "path": "tools/check_live_simple.py",
+      "sha256": "b6ab26be7acd26c7459d5bd20c9242a2d8c05f1a508d8d2c29d661ece389955d"
     },
     {
       "path": "tools/check_live_tools.py",
-      "sha256": "ee1558661d39d2124aae8c7fd4d46de14dc2cc69b798ad2d4b0d86b6e7656ee3"
+      "sha256": "81ed835929f0d7538d4b89842fc199859b20da999b8137dfc244682f13f1b866"
     },
     {
       "path": "tools/check_live_workflow.py",
-      "sha256": "c8fcecb3bda720f63b97b78e28076a6e9f4a272f5877a62dc7ecc2d41c12c4c0"
+      "sha256": "3dd1cad09b9ecab599e180e84c093b339b5e4a1f3e92d2fde334210a268d5115"
     },
     {
       "path": "tools/check_macos_package.py",
@@ -816,23 +852,23 @@
     },
     {
       "path": "tools/check_output_recovery.py",
-      "sha256": "a4b00ea4b4e99fdb3f4d164d43170f95ce3901cc76c79a52595347a55e06413f"
+      "sha256": "ada9e29ad3f07ad2e19d00cc95dba945b6d536990434f49bc57cc878a7b4390f"
     },
     {
       "path": "tools/check_preshow.py",
-      "sha256": "60a9db1b9e1aab0e69a9b89adee2746176c81932bc9dbdbf05c4beadd1dfb224"
+      "sha256": "84e1a27278d372f1a759bf1f877f4c47200ce0c411ff494acbd7fbb0806ad1bb"
     },
     {
       "path": "tools/check_rekordbox_ax_ui.py",
-      "sha256": "52fa149143cfd0991ea893f8dd2325813bfb2ad5e3496e9d69b7b7f037c60ec4"
+      "sha256": "d162e9a45a256295f64780b2ff41ffe0970398deab5cc568a78c75424f57c8b5"
     },
     {
       "path": "tools/check_rekordbox_ui.py",
-      "sha256": "3e88478505d5e3bac5ea2e857aeb9f3ff756b8c5cb60dfe239f8ea5ff461695c"
+      "sha256": "fdc4fe01795cf0ee9609f1fbae5a86ad096f0800e2d393b50a16083098b17c98"
     },
     {
       "path": "tools/check_screen_content.py",
-      "sha256": "c28c1a320eed69d81eb58efd86edc27b6d36f77f73f021cf016f0e3fb0a32ac0"
+      "sha256": "b4c46c44e6edb30c6fe4fda54e7cf803e5960cd987a40142a8c3346e8ace82b9"
     },
     {
       "path": "tools/check_screen_layers.py",
@@ -840,11 +876,11 @@
     },
     {
       "path": "tools/check_screen_layers_edges.py",
-      "sha256": "c05db7ce933ac928036396ea3046d74b40c84b4b1c2e25ed5e2d44b82d8549c2"
+      "sha256": "fc4d9303173ecc5985f59d65a529db97e88686127ca53ac1d8fb861079836bcd"
     },
     {
       "path": "tools/check_screen_personal.py",
-      "sha256": "e6cd1a206ab34738436246f787727000bcee1b762cb0e382df71e8cc6627a4ee"
+      "sha256": "90ae95a3ccf8e3f227553beeb38a0a55c25e824c4b3d7a67954d1c56368f491b"
     },
     {
       "path": "tools/check_studio_advanced_ui.py",
@@ -904,7 +940,7 @@
     },
     {
       "path": "tools/check_wish_public.py",
-      "sha256": "4e5343f5b8bf6dc34f588f3ab9508efd47fc6c25b864db5699ecac3197ceba2d"
+      "sha256": "15cd60e4906b75b533037d61ce1a3474e7a765b48c719a2787f5d87c54ea67c6"
     },
     {
       "path": "tools/doubao_preflight.py",
@@ -924,7 +960,7 @@
     },
     {
       "path": "tools/smoke_gui.py",
-      "sha256": "1f403ea2e67b1b7bb971be213a2d23b098796dac70a071a07e9b10e0098b5bce"
+      "sha256": "c2f5e0e54b7403f95c72aeae89d3de2915b0599bd327c1e28537c1768e0f637c"
     },
     {
       "path": "tools/test_offline_playback.py",
@@ -948,7 +984,7 @@
     },
     {
       "path": "tools/ui_state_smoke.py",
-      "sha256": "f0d55a9bb6b87c4197fc09afea8f7484feae78ecc32734ef9c61418bb259ef78"
+      "sha256": "782d6c4748be537b085df43f290c747880de1532feea61cbc25be9ce9dd64356"
     },
     {
       "path": "ui/APISettingsPanel.qml",
@@ -980,11 +1016,15 @@
     },
     {
       "path": "ui/DeckCard.qml",
-      "sha256": "c8c93715a0a537cf82a6f1adf3bae61a92932bfba40b01974a4836e679c62cf0"
+      "sha256": "19b764d4e4f9ad129cf845fe208b1f7e9a5a29ce709127a8dabf575c2feec995"
     },
     {
       "path": "ui/DiagnosticsPanel.qml",
       "sha256": "7a92f35860d50e5a9115eb6c7ca76f2d05cba1a40a4a2e218013309cbde398c2"
+    },
+    {
+      "path": "ui/EnglishLyricsToggle.qml",
+      "sha256": "f50c58db01ffabae65f2216d616c683f9ceee6086f4d5bea64ea7c1d1f466e6f"
     },
     {
       "path": "ui/FilterRow.qml",
@@ -1004,11 +1044,11 @@
     },
     {
       "path": "ui/LivePanel.qml",
-      "sha256": "97e4987a5fc6e8aeecd5199b52ec75dcf316b388bdbd2b30e9bce69d75662d98"
+      "sha256": "3fa0229473beb9a412aba768c83208f8d88b2f17a048daa35a6e900a6fd38c6c"
     },
     {
       "path": "ui/LiveTypeInspector.qml",
-      "sha256": "47d5ff94b632299db540fb77e96d85828de303b82456b62a3e94c9cd832fcdcb"
+      "sha256": "91a81783985d3bf325249f6e145f3ddc41b7a1dd7e6e09b3cd0a2c970bd0aea7"
     },
     {
       "path": "ui/LyricText.qml",
@@ -1016,7 +1056,7 @@
     },
     {
       "path": "ui/Main.qml",
-      "sha256": "c78075f47b5caaeef8f792db2408a98d3eaa914cdf65536af2f800d2ef9eea81"
+      "sha256": "6b27fb98de9cb87db4e1a19c77b4dd486fe99817a8a35591fe8153d4c323da93"
     },
     {
       "path": "ui/OfflineLibraryPanel.qml",
@@ -1052,7 +1092,7 @@
     },
     {
       "path": "ui/QuickGuide.qml",
-      "sha256": "9e02e5ca571d52ee959103b3c2df2dc828a230c3e9e82d0b2a00b1797e86562e"
+      "sha256": "f27cc6bfd9e50e7a199749a180c89d795cc205a6a9ad59076cc388e73a5d353f"
     },
     {
       "path": "ui/RecognitionPanel.qml",
@@ -1097,6 +1137,10 @@
     {
       "path": "ui/SeratoOverlay.qml",
       "sha256": "82834232ac77ab08dcc32e2c160acdd6390e890f170afed5f8b0928c84fb28f5"
+    },
+    {
+      "path": "ui/SimpleLiveView.qml",
+      "sha256": "34c22aef25761b3005b4802d2058d79fc4079f35f4fdb04c90e575777e5c1b24"
     },
     {
       "path": "ui/SourceTile.qml",
@@ -1212,7 +1256,7 @@
     },
     {
       "path": "ui/WorkbenchBar.qml",
-      "sha256": "b0b9071d94d7b9e7cf9610c7e021fca11c184dc31985bde23c2bba48d485efb8"
+      "sha256": "2a0bf655c30f454628abdc51b140ba1f7066ae12aed1d4ef31e7a8e3b238afb5"
     },
     {
       "path": "ui/qmldir",
@@ -1229,6 +1273,10 @@
     {
       "path": "worker/ai_tasks.py",
       "sha256": "cf63158126e9b40d653e14b0283a595719f7ae6a080fbab251f1296a3c44cf72"
+    },
+    {
+      "path": "worker/auto_correct.py",
+      "sha256": "bf6236e76c983570916b22a8aa396787681de04e48c8fdc2a69465095b4d2487"
     },
     {
       "path": "worker/bailian.py",
@@ -1261,6 +1309,18 @@
     {
       "path": "worker/index_audio.py",
       "sha256": "2992e7bf2b32271c275717a10f6e395b2bad07ae99ec194e92e9b24aaf033b26"
+    },
+    {
+      "path": "worker/live_lyrics.py",
+      "sha256": "1e61200f4a5d79a110779b6698910252c1288d60a0a7fb35f6ec5f2097be5f26"
+    },
+    {
+      "path": "worker/live_transcribe.py",
+      "sha256": "f8e4dc71afe5bc70b32bc78f5825f2c2d67b27b4de71b72cea884b527aafc9db"
+    },
+    {
+      "path": "worker/local_lyric_sources.py",
+      "sha256": "fc634e7b579068096b3051dd38e17503b3244c9e4a9011980775c3859a11ef91"
     },
     {
       "path": "worker/lyric_reference.py",

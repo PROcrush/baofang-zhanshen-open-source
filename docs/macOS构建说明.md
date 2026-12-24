@@ -1,4 +1,4 @@
-# macOS 0.14.0 自包含安装包
+# macOS 0.14.1 自包含安装包
 
 目标为 Apple Silicon arm64，最低系统声明 macOS 15.0，实际验收系统为 macOS 26.6.2。最低版本依据本包 PySide6/shiboken 绑定的 Mach-O 15.0 要求，不能只按 Qt framework 或 Python 的最低版本决定。使用独立 CPython 3.12.14 与已安装的项目依赖，保留真实 Python 子进程能力，避免冻结后 `sys.executable -m` 再启动主界面的问题。原理参考 [PyInstaller 对冻结解释器路径的说明](https://pyinstaller.org/en/stable/runtime-information.html)；本方案不使用 PyInstaller。
 
@@ -14,10 +14,10 @@
 
 构建需要 Xcode 命令行工具；用户安装后不需要。输出：
 
-- `dist/0.14.0/包房战神-0.14.0-macOS-arm64.dmg`：拖拽安装镜像。
+- `dist/0.14.1/包房战神-0.14.1-macOS-arm64.dmg`：拖拽安装镜像。
 - 同名 ZIP：包含应用、离线 HTML/Markdown 使用手册、构建信息和第三方组件清单。
-- `dist/0.14.0/包房战神-0.14.0-macOS-arm64-SHA256SUMS.txt`：两个归档的 SHA256。
-- 独立 `dist/0.14.0/使用手册.html` 与 `dist/0.14.0/使用手册.md`。
+- `dist/0.14.1/包房战神-0.14.1-macOS-arm64-SHA256SUMS.txt`：两个归档的 SHA256。
+- 独立 `dist/0.14.1/使用手册.html` 与 `dist/0.14.1/使用手册.md`。
 
 暂存应用默认在用户 `Library/Caches/包房战神/build/`。使用 `--output-root` 可指定其他本地非同步暂存目录。不要在会自动重新添加 FinderInfo 的 Documents/FileProvider 目录内直接签名；这会使 `codesign` 报资源元数据冲突。`--reuse-runtime` 不更新第三方依赖，依赖变化后须完整重建。
 

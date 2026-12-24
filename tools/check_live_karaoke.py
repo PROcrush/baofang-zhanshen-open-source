@@ -61,6 +61,7 @@ def main():
                 engines.append(engine)
                 windows.append(engine.rootObjects()[0])
             main_window, guest, overlay = windows
+            main_window.setProperty('simpleLive', False)
             overlay.setWidth(854); overlay.setHeight(480); overlay.show()
             QTest.qWait(300)
             controller.timelines['demo:A'] = synthetic_timeline()

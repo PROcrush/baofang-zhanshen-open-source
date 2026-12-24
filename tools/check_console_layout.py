@@ -32,6 +32,7 @@ def main():
     engine.load(QUrl.fromLocalFile(str(root / 'ui/Main.qml')))
     assert engine.rootObjects(), 'Main.qml did not load'
     window = engine.rootObjects()[0]
+    window.setProperty('simpleLive', False)
     checks, screenshots = [], []
 
     def bounds(item):

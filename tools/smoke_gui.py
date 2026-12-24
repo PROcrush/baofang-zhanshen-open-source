@@ -29,6 +29,7 @@ engine.rootContext().setContextProperty('controller', controller)
 engine.load(QUrl.fromLocalFile(str(root / 'ui/Main.qml')))
 assert engine.rootObjects(), 'QML root failed to load'
 window = engine.rootObjects()[0]
+window.setProperty('simpleLive', False)
 
 
 def click(name):

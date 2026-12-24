@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: bar
     required property int page
+    property bool simpleLive: false
     required property string liveTone
     property string liveDetail: ""
     required property string liveStatus
@@ -47,8 +48,8 @@ Rectangle {
             selected: bar.lyricsHidden; onClicked: bar.toggleLyrics()
         }
         StudioButton {
-            id: settings; objectName: "appSettingsMenu"; text: "设置与帮助"; iconName: "tools"
-            padding: 7; iconOnly: bar.width<1220; selected: [2,3,4,6,7].includes(bar.page)
+            id: settings; objectName: "appSettingsMenu"; text: bar.simpleLive ? "帮助与工具" : "设置与帮助"; iconName: bar.simpleLive ? "" : "tools"
+            padding: 7; iconOnly: !bar.simpleLive && bar.width<1220; selected: [2,3,4,6,7].includes(bar.page)
             onClicked: bar.settingsRequested(settings)
         }
     }

@@ -55,6 +55,7 @@ def check(root, temp, evidence, origin, context, unavailable):
     engine.load(QUrl.fromLocalFile(str(root / 'ui/Main.qml')))
     assert engine.rootObjects(), 'Main.qml failed to load'
     window = engine.rootObjects()[0]
+    window.setProperty('simpleLive', False)
     window.resize(1000, 700)
 
     def press(name):

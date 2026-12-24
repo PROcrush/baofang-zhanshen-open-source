@@ -68,6 +68,7 @@ def child(phase, runtime, evidence):
             assert not c.state['outputRequested'] and c.output is None
             assert not c.raw and not c.file_proofs and not c.ax_bindings
             assert not c.state['lyric']['visible'] and c.state['stale']
+            window.setProperty('simpleLive', False)
             for width, height in ((1000, 700), (1440, 900)):
                 window.resize(width, height)
                 QTest.qWait(150)

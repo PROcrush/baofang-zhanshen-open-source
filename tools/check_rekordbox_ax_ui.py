@@ -71,6 +71,7 @@ def main():
     engine.load(QUrl.fromLocalFile(str(root / 'ui/Main.qml')))
     assert engine.rootObjects(), warnings
     window = engine.rootObjects()[0]
+    window.setProperty('simpleLive', False)
     try:
         QTest.qWait(100)
         window.requestActivate()

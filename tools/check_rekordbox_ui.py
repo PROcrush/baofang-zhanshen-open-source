@@ -82,6 +82,7 @@ def main():
             assert engine.rootObjects(), name
             engines.append(engine)
         window, output = [engine.rootObjects()[0] for engine in engines]
+        window.setProperty('simpleLive', False)
         try:
             QTest.qWait(100)
             items = named_items(window)

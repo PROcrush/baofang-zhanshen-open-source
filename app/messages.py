@@ -185,7 +185,7 @@ def validate_program_payload(payload):
         raise ValueError('客屏有效播放盘无效')
     if 'effectiveSource' in state and state['effectiveSource'] not in ('A', 'B', 'none'):
         raise ValueError('客屏当前歌词来源无效')
-    for name in ('playing', 'loopEnabled', 'outputOpen', 'stale', 'bridgeRunning'):
+    for name in ('playing', 'loopEnabled', 'outputOpen', 'stale', 'bridgeRunning', 'hideEnglish', 'autoLyrics'):
         if name in state:
             _boolean(state[name], f'state.{name}')
     if 'speed' in state:

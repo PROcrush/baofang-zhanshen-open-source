@@ -42,6 +42,7 @@ def main():
             assert engine.rootObjects(), name+' failed to load'
             engines.append(engine)
         window, guest = (engine.rootObjects()[0] for engine in engines)
+        window.setProperty('simpleLive', False)
         output.attach_output_window(guest)
         try:
             QTest.qWait(350)

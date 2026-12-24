@@ -67,6 +67,7 @@ def main():
         engine.load(QUrl.fromLocalFile(str(root / 'ui/Main.qml')))
         assert engine.rootObjects(), 'Main.qml failed to load'
         window = engine.rootObjects()[0]
+        window.setProperty('simpleLive', False)
 
         def phase():
             return controller.state['outputRecovery']['phase']

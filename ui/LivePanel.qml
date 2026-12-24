@@ -6,6 +6,8 @@ import QtQuick.Window
 Item {
     id: live
     property var stateData: ({})
+    property bool simpleMode: true
+    signal requestSimpleMode(bool value)
     signal preparationRequested()
     signal styleRequested()
     signal diagnosticsRequested()
@@ -14,8 +16,20 @@ Item {
     signal setlistRequested()
     signal preshowRequested()
     function openScreenSettings() { controller.refreshOutputScreens(); screenPopup.open(); }
-    function openGuestWishes() { rightTab = 2; contentPanel.tab = 2; contentPanel.previewActive = false; }
-    function openScreenContent() { rightTab = 2; }
+    function openGuestWishes() { openScreenContent(); contentPanel.tab = 2; contentPanel.previewActive = false; }
+    function openScreenContent() { requestSimpleMode(false); rightTab = 2; }
+    function confirmDeck(key) { axBinding.openFor(key) }
+    function connectInput() {
+        if (replay) {
+            monitorRequested = true
+            if (!connected) controller.reconnect()
+            else controller.togglePlayback()
+        } else if (rekordboxAx) controller.connectRekordboxAX()
+        else if (rekordbox) controller.connectRekordbox()
+        else controller.connectSerato()
+    }
+    function inputAt(index) { controller.setInputMode(["replay","serato","rekordbox","rekordbox_ax"][index]) }
+    readonly property int inputIndex: replay ? 0 : rekordboxAx ? 3 : rekordbox ? 2 : 1
     readonly property var setlist: stateData.setlist || ({})
     readonly property var setlistNext: setlist.next || null
     readonly property var guestMessage: stateData.guestMessage || ({})
@@ -100,9 +114,10 @@ Item {
         return needsScreen ? "amber" : "green"
     }
     readonly property string upcomingText: hiddenLyrics ? "恢复歌词后继续跟随" : !connected ? "连接恢复后显示下一句" : !sourceAvailable ? (checkVersion ? "请先核对歌词版本" : "来源就绪后显示下一句") : lyric.nextText || "等待下一句歌词"
+    readonly property bool englishOnly: sourceAvailable && !!lyric.allEnglishHidden && stateData.hideEnglish !== false
     readonly property string qualityText: lyric.sweepTiming==="sentence" && settings.sweepMode!=="sentence" ? "按句估算扫色" : lyric.quality==="word" ? "字级" : lyric.quality==="sentence" ? "句级" : ""
-    readonly property string readinessTitle: hiddenLyrics ? "歌词已手动隐藏" : awaitingTracks ? "rekordbox 已连接，等待曲目" : !connected ? (replay ? "回放状态已中断" : (rekordboxAx ? "等待原版 rekordbox 跟随" : rekordbox ? "等待连接 rekordbox" : "等待连接 Serato Video")) : !sourceAvailable ? "当前歌词来源未就绪" : needsReview ? lyricDeckId + " 盘歌词待复核" : lyric.waiting ? "歌词已就绪，等待开唱" : lyric.visible ? "歌词正在跟随 " + lyricDeckId + " 盘" : "歌词已就绪，等待下一句"
-    readonly property string liveError: /^(同步微调未保存|客屏设置未保存|歌曲同步设置已满|字幕布局未保存|歌词走带未保存)/.test(stateData.notice || "") ? stateData.notice : ""
+    readonly property string readinessTitle: hiddenLyrics ? "歌词已手动隐藏" : awaitingTracks ? "rekordbox 已连接，等待曲目" : !connected ? (replay ? "回放状态已中断" : (rekordboxAx ? "等待原版 rekordbox 跟随" : rekordbox ? "等待连接 rekordbox" : "等待连接 Serato Video")) : !sourceAvailable ? "当前歌词来源未就绪" : englishOnly ? "英文字幕已隐藏" : needsReview ? lyricDeckId + " 盘歌词待复核" : lyric.waiting ? "歌词已就绪，等待开唱" : lyric.visible ? "歌词正在跟随 " + lyricDeckId + " 盘" : "歌词已就绪，等待下一句"
+    readonly property string liveError: /^(自动找词设置未保存|英文歌词设置未保存|同步微调未保存|客屏设置未保存|歌曲同步设置已满|字幕布局未保存|歌词走带未保存)/.test(stateData.notice || "") ? stateData.notice : ""
     readonly property string readinessDetail: {
         if (liveError) return liveError
         if (hiddenLyrics) return "恢复时沿用原歌词来源。"
@@ -116,6 +131,7 @@ Item {
             if (checkVersion) return "请在曲库的「歌词版本」核对。"
             return stateData.selectionReason || (rekordboxAx ? "先确认实际歌曲，再指定 A / B 盘。" : "选择已准备歌词的盘，或前往歌曲准备。")
         }
+        if (englishOnly) return "在「字体文本」取消勾选「隐藏英文字幕」即可显示。"
         if (needsReview) return "可显示，文字待核对。"
         if (replay) return stateData.selectedSource === "auto" ? "自动跟随当前演示盘。" : "手动指定 " + lyricDeckId + " 盘，回放控制 " + positionDeckId + " 盘。"
         if (rekordboxAx) return "按原版位置跟随，换歌后重新确认文件。"
@@ -167,14 +183,27 @@ Item {
         parent: live.commandHost
         visible: live.visible && !!live.commandHost
         anchors.fill: parent; spacing: 4
-        ToolLink { text:"歌曲准备"; iconName:"audio"; onClicked:live.preparationRequested() }
-        ToolLink { text:"字幕特效"; iconName:"tools"; onClicked:live.styleRequested() }
+        ToolLink { visible: !live.simpleMode; text:"歌曲准备"; iconName:"audio"; onClicked:live.preparationRequested() }
+        ToolLink { visible: !live.simpleMode; text:"字幕特效"; iconName:"tools"; onClicked:live.styleRequested() }
         Item { Layout.fillWidth:true }
-        ToolLink { text:"缓存曲库"; iconName:"library"; onClicked:live.setlistRequested() }
-        ToolLink { text:"识别配置"; onClicked:live.apiRequested() }
+        ToolLink { visible: !live.simpleMode && !live.compact; text:"缓存曲库"; iconName:"library"; onClicked:live.setlistRequested() }
+        ToolLink { visible: !live.simpleMode && !live.compact; text:"识别配置"; onClicked:live.apiRequested() }
+        ToolLink {
+            objectName: "liveModeSwitch"
+            text: live.simpleMode ? "更多设置" : "返回简洁模式"
+            iconName: live.simpleMode ? "tools" : "stage"
+            hint: live.simpleMode ? "打开完整控制台，调整字幕、同步、客屏和连接" : "收起完整控制台，保持当前联动"
+            onClicked: live.requestSimpleMode(!live.simpleMode)
+        }
     }
-    Rectangle { anchors.fill: parent; color: "#252936" }
+    Rectangle { anchors.fill: parent; color: live.simpleMode ? Theme.canvas : "#252936" }
+    Loader {
+        anchors.fill: parent
+        active: live.simpleMode && live.visible
+        sourceComponent: Component { SimpleLiveView { panel: live } }
+    }
     ColumnLayout {
+        visible: !live.simpleMode
         anchors.fill: parent; anchors.margins: live.compact ? 7 : 13
         spacing: 4
         RowLayout {
@@ -201,23 +230,15 @@ Item {
                         DarkComboBox {
                             objectName:"liveInputModeCombo"; Layout.fillWidth:true; implicitHeight:30
                             model:["回放体验 · 无声音", "Serato 现场跟随", "rekordbox 测试副本", "rekordbox 原版跟随"]
-                            currentIndex:live.replay ? 0 : live.rekordboxAx ? 3 : live.rekordbox ? 2 : 1
-                            onActivated:function(index){controller.setInputMode(["replay","serato","rekordbox","rekordbox_ax"][index]);}
+                            currentIndex: live.inputIndex
+                            onActivated: function(index) { live.inputAt(index) }
                         }
                         ActionButton {
                             objectName: "connectSeratoButton"; Layout.fillWidth:true; tone:"primary"
                             text: live.replay ? (!live.connected ? "恢复回放" : stateData.playing ? "暂停演示" : "播放无声演示")
                                               : live.connected ? "重新连接" : "连接并读取"
                             hint: live.replay ? "使用本机回放，不连接 DJ 软件。切到现场请在上方选择输入源。" : "只读连接 " + live.djName
-                            onClicked: {
-                                if (live.replay) {
-                                    live.monitorRequested = true
-                                    if (!live.connected) controller.reconnect()
-                                    else controller.togglePlayback()
-                                } else if (live.rekordboxAx) controller.connectRekordboxAX()
-                                else if (live.rekordbox) controller.connectRekordbox()
-                                else controller.connectSerato()
-                            }
+                            onClicked: live.connectInput()
                         }
                         GridLayout {
                             Layout.fillWidth: true; columns: 2; columnSpacing: 5; rowSpacing: 5
@@ -577,7 +598,7 @@ Item {
                             }
                             Item { Layout.fillHeight:true }
                         }
-                        LiveTypeInspector { Layout.fillWidth:true; Layout.fillHeight:true; Layout.margins:6; settings:live.settings; duet:!!stateData.duetColors; onPresetsRequested:live.styleRequested() }
+                        LiveTypeInspector { Layout.fillWidth:true; Layout.fillHeight:true; Layout.margins:6; settings:live.settings; duet:!!stateData.duetColors; hideEnglish:stateData.hideEnglish !== false; onPresetsRequested:live.styleRequested() }
                         ScreenContentPanel { id:contentPanel; stateData:live.stateData }
                     }
                 }
