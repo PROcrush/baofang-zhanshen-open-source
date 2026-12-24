@@ -8,24 +8,88 @@ Item {
     property var stateData
     signal subtitlesRequested()
     signal apiRequested()
-    readonly property bool ready: !!studioModel && !!stateData.audioPath && !stateData.busy
+    readonly property bool editable: !!studioModel && !stateData.busy
+    readonly property bool hasAudio: !!stateData.audioPath
+    readonly property var recent: stateData.recentProjects || []
     ColumnLayout {
-        anchors.fill: parent; spacing: 0
-        RowLayout {
-            Layout.fillWidth: true; spacing: 0
-            Text { text: "歌词修改"; color: Theme.accent; font.pixelSize: 13; font.bold: true; Layout.margins: 12 }
-            Item { Layout.fillWidth: true }
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 9
+        Text {
+            text: welcome.hasAudio ? "添加歌词" : "继续制作"
+            color: Theme.text
+            font.pixelSize: 15
+            font.weight: Font.Medium
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.stroke }
-        RowLayout {
-            Layout.fillWidth: true; Layout.margins: 10
-            Text { text: "歌词片段   0"; color: Theme.secondary; font.pixelSize: 12; Layout.fillWidth: true }
-            StudioButton { objectName: "studioWelcomeSubtitles"; iconName: "import"; text: "导入字幕"; tone: "primary"; enabled: welcome.ready; onClicked: welcome.subtitlesRequested() }
+        ColumnLayout {
+            visible: welcome.hasAudio
+            Layout.fillWidth: true
+            spacing: 10
+            Text { Layout.topMargin: 6; text: "已有歌词文件"; font.pixelSize: 13; color: Theme.secondary }
+            Text {
+                Layout.fillWidth: true
+                text: "选用与这首歌版本一致的字幕，保留原有时码。"
+                font.pixelSize: 12; color: Theme.muted; wrapMode: Text.Wrap
+            }
+            StudioButton {
+                objectName: "studioWelcomeSubtitles"; text: "导入字幕"; iconName: "import"
+                selected: true; enabled: welcome.editable; onClicked: welcome.subtitlesRequested()
+            }
+            Text { Layout.topMargin: 8; text: "没有歌词文件"; font.pixelSize: 13; color: Theme.secondary }
+            Text {
+                Layout.fillWidth: true
+                text: "云端识别需要上传音频。确认费用并提交后才开始识别。"
+                font.pixelSize: 12; color: Theme.muted; wrapMode: Text.Wrap
+            }
+            StudioButton {
+                objectName: "studioCloudRecognition"; iconName: "audio"; text: "查看云端识别"
+                selected: true; enabled: welcome.editable; onClicked: welcome.apiRequested()
+            }
         }
-        Item { Layout.fillHeight: true }
-        StudioIcon { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 31; Layout.preferredHeight: 31; name: "lyrics"; ink: Theme.accent }
-        Text { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 10; text: "暂无字幕"; color: Theme.text; font.weight: Font.Medium }
-        StudioButton { objectName: "studioCloudRecognition"; Layout.alignment: Qt.AlignHCenter; text: "识别歌曲歌词"; iconName: "audio"; enabled: welcome.ready; onClicked: welcome.apiRequested() }
-        Item { Layout.fillHeight: true }
+        StudioButton {
+            visible: !welcome.hasAudio && !!welcome.stateData.hasDrafts
+            objectName: "studioResumeDraft"; text: "恢复本机草稿"; iconName: "undo"; selected: true
+            enabled: welcome.editable; onClicked: welcome.studioModel.openDraft()
+        }
+        Text {
+            visible: !welcome.hasAudio && !welcome.recent.length
+            Layout.fillWidth: true; Layout.topMargin: 5; font.pixelSize: 12
+            text: "保存过的工程会显示在这里。"; color: Theme.muted; wrapMode: Text.Wrap
+        }
+        ListView {
+            id: projects
+            visible: !welcome.hasAudio && welcome.recent.length > 0
+            Layout.fillWidth: true; Layout.fillHeight: true
+            model: welcome.recent; clip: true; spacing: 4
+            ScrollBar.vertical: ScrollBar {}
+            delegate: StudioButton {
+                required property var modelData
+                required property int index
+                objectName: "studioResume-" + index
+                text: (modelData.available ? "" : "未找到 · ") + modelData.title
+                width: projects.width - 6; textAlignment: Text.AlignLeft
+                hint: modelData.path; iconName: "project"; padding: 5
+                enabled: welcome.editable && modelData.available
+                onClicked: welcome.studioModel.openProject(modelData.path)
+            }
+        }
+        Item { visible: !projects.visible; Layout.fillHeight: true }
+        ColumnLayout {
+            visible: !welcome.hasAudio
+            Layout.fillWidth: true
+            spacing: 8
+            Text { text: "第一次使用"; color: Theme.secondary; font.pixelSize: 13; font.weight: Font.Medium }
+            Text {
+                Layout.fillWidth: true
+                text: "用 12 秒静音示例试试逐句改词、传统 KTV 扫色和视频导出。"
+                font.pixelSize: 12; wrapMode: Text.Wrap; lineHeight: 1.25; color: Theme.muted
+            }
+            StudioButton {
+                objectName: "studioStartExample"; iconName: "play"; selected: true
+                text: "打开示例工程"; enabled: welcome.editable
+                onClicked: welcome.studioModel.openExampleProject()
+            }
+        }
     }
 }

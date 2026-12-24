@@ -23,11 +23,34 @@ ApplicationWindow {
     readonly property bool narrow: width < 1180
     readonly property bool replay: appState.inputMode ? appState.inputMode === "replay" : appState.mode === "replay"
     readonly property bool liveHidden: appState.selectedSource === "none"
-    readonly property bool liveSourceReady: !appState.stale && (appState.effectiveSource === "A" || appState.effectiveSource === "B")
-    readonly property string liveChipTone: appState.stale || liveHidden ? "red" : liveSourceReady ? "green" : "amber"
-    readonly property string liveChipText: (appState.stale ? "状态过期" : liveHidden ? "歌词已隐藏" : liveSourceReady ? appState.effectiveSource + " 盘跟随中" : "来源未就绪") + " · " + (appState.outputOpen ? "客屏开" : "客屏关")
+    // Do not advertise a demo deck as a live connection. Output issues remain
+    // visible in the other workspaces even while the lyric source is healthy.
+    readonly property bool liveSourceReady: livePanel.sourceAvailable && !liveHidden
+    readonly property string liveChipTone: {
+        if (livePanel.outputTone === "red" || liveHidden || appState.stale) return "red"
+        if (livePanel.outputTone === "amber" || !liveSourceReady || livePanel.needsReview) return "amber"
+        return replay ? "muted" : "green"
+    }
+    readonly property string liveSourceText: {
+        if (liveHidden) return "歌词已隐藏"
+        if (appState.stale) return "状态过期"
+        if (replay) return "演示回放"
+        if (!liveSourceReady) return "来源未就绪"
+        return appState.effectiveSource + (livePanel.needsReview ? " 盘待复核" : " 盘跟随中")
+    }
+    readonly property string liveChipText: {
+        if (livePanel.outputRecovery.phase === "failed") return liveSourceText + " · 恢复失败"
+        if (livePanel.outputRecovery.phase === "waiting") return liveSourceText + " · 重开中"
+        if (!appState.outputOpen) return liveSourceText + " · 客屏关"
+        if (livePanel.overlayOutput) {
+            var phase = livePanel.overlayStatus.phase
+            return liveSourceText + (phase === "attached" ? " · 已叠加" : phase === "error" ? " · 叠加失败" : " · 等待叠加")
+        }
+        if (livePanel.missingScreen) return liveSourceText + " · 屏幕断开"
+        return liveSourceText + (livePanel.needsScreen ? " · 核对屏幕" : " · 客屏开")
+    }
     readonly property var titles: ["现场", "曲库", "诊断与维护", "现场字幕特效", "歌曲准备", "制作工作台", "素材工具", "百炼与识别设置"]
-    readonly property var subtitles: ["让每一句，都跟上现场。", "按实际音频版本准备歌词，演出时离线跟随。", "看清连接，才能放心上场。", "让客屏适合这个包房。", "为 A / B 盘当前歌曲准备歌词，结果审阅后再用。", "从一句歌词，到完整成片。", "整理素材，让画面更合适。"]
+    readonly property var subtitles: ["选择 DJ 来源，核对歌词和客屏。", "按实际音频版本准备歌词，演出时离线跟随。", "检查播放来源、客屏连接和本机运行记录。", "调整字体、位置和扫色效果。", "为 A / B 盘当前歌曲准备歌词，结果审阅后再用。", "从一句歌词，到完整成片。", "处理本机音频、视频和字幕文件。"]
     function toggleLiveLyrics() { app.appState.selectedSource === "none" ? controller.restoreOutput() : controller.clearOutput(); }
     function openLiveEffects() { outputStyles.openEffects(); app.currentPage=3; }
     // Qt maps Control to Command on macOS; Meta keeps the physical Ctrl+H shown in the UI.
@@ -58,6 +81,8 @@ ApplicationWindow {
         width: 240
         padding: 6
         background: Rectangle { radius: Theme.radiusCard; color: Theme.elevated; border.color: Theme.strokeStrong }
+        MenuEntry { objectName: "nav-guide"; text: "使用指南"; caption: "制作视频、准备歌单与现场联动"; onTriggered: quickGuide.open() }
+        MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: Theme.stroke } }
         MenuEntry { objectName: "nav-4"; text: "歌曲准备"; caption: "A / B 盘当前歌曲识别与续查"; onTriggered: app.currentPage=4 }
         MenuEntry { objectName: "nav-3"; text: "现场字幕特效"; caption: "样式库、入场与退场"; onTriggered: app.openLiveEffects() }
         MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: Theme.stroke } }
@@ -69,6 +94,12 @@ ApplicationWindow {
         MenuEntry { objectName: "nav-showlog"; text: "演出记录"; caption: "每晚放了什么、哪里手动接管"; onTriggered: { controller.refreshShowLog(""); showLogDialog.open(); } }
         MenuEntry { objectName: "nav-midi"; text: "MIDI 控制器"; caption: "打碟机空键当快捷键"; onTriggered: { controller.midiRefresh(); midiDialog.open(); } }
         MenuEntry { objectName: "nav-move"; text: "搬家包"; caption: "换电脑：歌词、设置、歌单一起带走"; onTriggered: moveDialog.open() }
+    }
+
+    QuickGuide {
+        id: quickGuide
+        onNavigate: function(page) { app.currentPage = page }
+        onCheckRequested: preshowDialog.open()
     }
 
     component DialogFrame: Rectangle { radius: Theme.radiusCard; color: Theme.elevated; border.color: Theme.strokeStrong }
@@ -288,6 +319,7 @@ ApplicationWindow {
             Layout.fillWidth: true; Layout.preferredHeight: implicitHeight
             page: app.currentPage; liveStatus: app.liveChipText; liveTone: app.liveChipTone
             lyricsHidden: app.liveHidden
+            liveDetail: livePanel.outputTitle + " · " + livePanel.outputDetail
             onNavigate: function(page) { app.currentPage = page; }
             onToggleLyrics: app.toggleLiveLyrics()
             onSettingsRequested: function(anchor) {

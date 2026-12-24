@@ -32,7 +32,9 @@ def main():
     root=Path(__file__).resolve().parents[1]
     evidence = Path(os.environ['BAOFANG_UI_CHECK_DIR']).resolve() if os.environ.get('BAOFANG_UI_CHECK_DIR') else root/'runtime/bailian-shared-20261023'; evidence.mkdir(parents=True,exist_ok=True)
     app=QApplication([]);app.setFont(QFont('PingFang SC',13));QQuickStyle.setStyle('Basic')
-    with tempfile.TemporaryDirectory(dir=evidence,prefix='batch-ui-') as folder:
+    # Keep mutable fixture files outside cloud-synced evidence folders. A metadata
+    # change during preflight correctly invalidates the source proof.
+    with tempfile.TemporaryDirectory(prefix='batch-ui-') as folder:
         runtime=Path(folder);controller=Controller(root,runtime);studio=StudioController(root,runtime)
         model=AISettings(root,runtime,controller,studio,credential_store=MemoryKeychain())
         provider=StudioPreviewProvider(studio);engine=QQmlApplicationEngine();engine.addImageProvider('studioPreview',provider)
@@ -44,7 +46,8 @@ def main():
             for _ in range(600):
                 if predicate():return
                 QTest.qWait(10)
-            raise AssertionError('Timed out waiting for batch UI')
+            raise AssertionError(f'Timed out waiting for batch UI: {controller.file_errors!r}, '
+                                 f'{controller.state.get("notice", "")}')
         def item(name):
             return next(node for node in visual_items(window.contentItem()) if node.objectName()==name and node.isVisible())
         def tap(name):
@@ -66,7 +69,25 @@ def main():
                 tap('recognitionAllowSubmission')
                 assert controller.preparation.budget==1 and controller.preparation.enabled
                 assert '百炼' in item('recognitionConfigStatus').property('text')
-                window.setProperty('currentPage',1);QTest.qWait(80);tap('offlineBatchPlan')
+                window.setProperty('currentPage',1);QTest.qWait(80)
+                # Narrowing a batch must preserve version identities, including set-list order.
+                tracks = controller.state['offlineLibrary']['tracks']
+                scope = item('offlineBatchScope')
+                item('offlineLibrarySearch').setProperty('text', tracks[1]['title'])
+                scope.setProperty('currentIndex', 1)
+                tap('offlineBatchPlan')
+                wait(lambda:controller.preparation.batch_view()['status']=='planned')
+                assert [row['versionId'] for row in controller.preparation.batch_view()['rows']] == [tracks[1]['versionId']]
+                item('offlineLibrarySearch').setProperty('text', '')
+                for row in reversed(tracks):
+                    tap('offlineSetlist-' + row['versionId'])
+                tap('setlistPrepare')
+                assert scope.property('currentIndex') == 2
+                tap('offlineBatchPlan')
+                wait(lambda:controller.preparation.batch_view()['status']=='planned')
+                assert [row['versionId'] for row in controller.preparation.batch_view()['rows']] == [row['versionId'] for row in reversed(tracks)]
+                scope.setProperty('currentIndex', 0)
+                tap('offlineBatchPlan')
                 wait(lambda:controller.preparation.batch_view()['status']=='planned')
                 view=controller.preparation.batch_view();assert view['planned']==2 and view['canStart'],view
                 assert '元' in item('offlineBatchSummary').property('text')
@@ -84,6 +105,10 @@ def main():
                     assert '新任务预估' in text and 'PTC' not in text
                     image=evidence/('batch-review-'+str(width)+'.png');assert window.grabWindow().save(str(image));screenshots.append(str(image))
                     tap('offlineBatchReviewClose')
+                    assert not item('offlineBatchStart').isEnabled(), 'Closing the dialog must not authorize paid uploads'
+                tap('offlineBatchReview')
+                tap('offlineBatchReviewConfirm')
+                assert item('offlineBatchStart').isEnabled()
                 processes=[]
                 def factory(parent):
                     process=FakeProcess(parent);processes.append(process);return process
@@ -104,7 +129,7 @@ def main():
                     assert timeline['segments'][0]['words'][0]['startMs']==50
                 for path in runtime.rglob('*.json'):assert KEY not in path.read_text()
                 assert not warnings,warnings
-                result={'passed':True,'checks':['one Key config reaches batch','real local QProcess preflight of two distinct files','CNY totals and two window sizes','pause finishes current song without dispatching next','resume completes exact-file lyric cache with original word times'],
+                result={'passed':True,'checks':['filtered songs, set-list order and full library use distinct plans','explicit review before upload, one confirmation across pause/resume','one Key config reaches batch','real local QProcess preflight of two distinct files','CNY totals and two window sizes','pause finishes current song without dispatching next','resume completes exact-file lyric cache with original word times'],
                         'qmlWarnings':warnings,'screenshots':screenshots,'cloudRequests':0,'realKeysRead':False}
                 (evidence/'batch-ui.json').write_text(json.dumps(result,ensure_ascii=False,indent=2));print(json.dumps(result,ensure_ascii=False))
         finally:

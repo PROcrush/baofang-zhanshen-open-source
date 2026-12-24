@@ -17,7 +17,8 @@ def repair_qt_metadata():
         return 0
     package = Path(sysconfig.get_paths()['purelib']) / 'PySide6'
     if not package.resolve().is_relative_to(root / '.venv'):
-        raise RuntimeError('仅允许修复本项目 .venv 内的 Qt 运行时')
+        # A clean external venv needs no repair. Never modify a shared Qt install.
+        return 0
     if not hasattr(os, 'chflags') or not hasattr(stat, 'UF_HIDDEN'):
         return 0
     changed = 0

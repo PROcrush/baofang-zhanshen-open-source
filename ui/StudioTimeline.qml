@@ -138,7 +138,15 @@ Rectangle {
                                 property real draftStartMs: Number(modelData.startMs || 0)
                                 property real draftDurationMs: Number(modelData.durationMs || 0)
                                 property real draftSourceInMs: Number(modelData.sourceInMs || 0)
-                                function selectClip() { if(lane.modelData.kind==="lyrics") timeline.segmentSelected(index); else timeline.itemSelected(lane.modelData.kind,modelData.id); timeline.seekRequested(Number(modelData.startMs || 0)); }
+                                function selectClip() {
+                                    // Applying pending lyrics rebuilds the delegates during this signal.
+                                    if (lane.modelData.kind === "lyrics") {
+                                        timeline.segmentSelected(index);
+                                        return;
+                                    }
+                                    timeline.itemSelected(lane.modelData.kind, modelData.id);
+                                    timeline.seekRequested(Number(modelData.startMs || 0));
+                                }
                                 property bool selected: lane.modelData.kind==="lyrics" ? timeline.selectedObject==="lyrics" && timeline.selectedSegment===index : timeline.selectedObject===lane.modelData.kind && timeline.selectedItemId===modelData.id
                                 x: Number(dragging || resizing ? draftStartMs : modelData.startMs || 0)/timeline.duration*timeline.trackWidth
                                 width: Math.max(6,Number(resizing ? draftDurationMs : lane.modelData.kind==="lyrics" ? modelData.endMs-modelData.startMs : modelData.durationMs || 0)/timeline.duration*timeline.trackWidth-2)

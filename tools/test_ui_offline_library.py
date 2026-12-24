@@ -98,7 +98,7 @@ def sample_state():
 
 
 def main():
-    runtime = ROOT / 'runtime/test-20261009/offline-ui'
+    runtime = Path(os.environ.get('BAOFANG_UI_CHECK_DIR', ROOT / 'runtime/test-20261009')).resolve() / 'offline-ui'
     runtime.mkdir(parents=True, exist_ok=True)
     network_attempts = []
     original_connection = socket.create_connection
@@ -164,6 +164,13 @@ def main():
         assert not items()['offlineBatchStart'].isEnabled()
         capture('empty-small')
         checks.append('Empty legacy state loads at 1000x700 without QML warnings or enabled cloud start')
+        click('offlineEmptyImport')
+        assert controller.calls[-1] == ['importAudioBatch']
+        controller.update({'offlineLibrary': {'tracks': [], 'indexingCount': 3}})
+        QTest.qWait(80)
+        assert not items()['offlineEmptyImport'].isEnabled()
+        assert '剩余 3 首' in items()['offlineEmptyImport'].property('text')
+        checks.append('Initial import shows progress without suggesting additional submissions')
         state = sample_state()
         controller.update(state)
         QTest.qWait(120)
@@ -186,6 +193,25 @@ def main():
         ready = state['offlineLibrary']['tracks'][0]['versionId']
         missing = state['offlineLibrary']['tracks'][1]['versionId']
         changed = state['offlineLibrary']['tracks'][2]['versionId']
+        search('没有这首歌')
+        click('offlineStat-ready')
+        assert items()['offlineTrackList'].property('count') == 0
+        click('offlineShowAll')
+        assert items()['offlineTrackList'].property('count') == 3
+        assert items()['offlineLibrarySearch'].property('text') == ''
+        search('歌曲  已缓存')
+        assert items()['offlineTrackList'].property('count') == 1
+        click('offlineResetSearch')
+        state['offlineLibrary']['batch']['rows'][2]['phase'] = 'blocked'
+        state['offlineLibrary']['batch']['failed'] = 1
+        state['offlineLibrary']['tracks'][0]['checkingAudio'] = True
+        controller.update(state)
+        QTest.qWait(80)
+        for key in ('processing', 'failed', 'query'):
+            click('offlineStat-' + key)
+            assert items()['offlineTrackList'].property('count') == items()['offlineStat-' + key].property('value') == 1, key
+        click('offlineStat-all')
+        checks.append('Search, status and one-click reset agree; invalid and blocked are counted once per version')
         search('已缓存')
         expand_more(ready)
         for suffix, method, args in [('Reference', 'chooseLibraryReference', [ready]), ('Lrc', 'exportLibraryLyrics', [ready, 'lrc']),
@@ -226,6 +252,19 @@ def main():
         state['offlineLibrary']['indexingCount'] = 0
         controller.update(state)
         QTest.qWait(80)
+        assert not items()['offlineBatchStart'].isEnabled(), 'An unreviewed plan cannot upload'
+        click('offlineBatchReview')
+        click('offlineBatchReviewConfirm')
+        assert items()['offlineBatchStart'].isEnabled()
+        for field, value in [('estimatedCostPTC', .10), ('id', 'synthetic-replacement-batch')]:
+            changed_state = copy.deepcopy(state)
+            changed_state['offlineLibrary']['batch'][field] = value
+            controller.update(changed_state)
+            QTest.qWait(80)
+            assert not items()['offlineBatchStart'].isEnabled(), field
+        controller.update(state)
+        QTest.qWait(80)
+        assert all(call[0] != 'startLibraryBatch' for call in controller.calls)
         click('offlineBatchStart')
         assert controller.calls[-1] == ['startLibraryBatch', 'synthetic-reviewed-batch']
         state['offlineLibrary']['batch']['status'] = 'running'

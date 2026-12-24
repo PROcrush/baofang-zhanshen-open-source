@@ -53,6 +53,46 @@ class PackagedRuntimeTests(unittest.TestCase):
             self.assertEqual(repair_qt_metadata.repair_qt_metadata(), 0)
             change.assert_not_called()
 
+    def test_external_environment_is_usable_but_metadata_is_untouched(self):
+        with patch.object(repair_qt_metadata.sysconfig, 'get_paths', return_value={'purelib': str(self.folder)}), \
+                patch.object(repair_qt_metadata.os, 'walk') as walk:
+            self.assertEqual(repair_qt_metadata.repair_qt_metadata(), 0)
+            walk.assert_not_called()
+
+    def test_build_copies_runtime_dependencies_and_licenses_only(self):
+        installed = self.folder / 'installed'
+        site = self.folder / 'site'
+        for module, names in build_macos.RUNTIME_PACKAGES.items():
+            (installed / module).mkdir(parents=True)
+            for name in names:
+                metadata = installed / (name + '-1.0.dist-info')
+                metadata.mkdir()
+                (metadata / 'LICENSE').touch()
+        (installed / 'unrelated.py').touch()
+        (installed / 'unrelated.pth').touch()
+        (installed / 'PySide6/Qt/lib/QtWebEngineCore.framework').mkdir(parents=True)
+        (installed / 'PySide6/Qt/lib/QtMultimedia.framework').mkdir()
+        build_macos.copy_dependencies(installed, site)
+        build_macos.trim_web_modules(site)
+        self.assertFalse((site / 'unrelated.py').exists())
+        self.assertFalse((site / 'unrelated.pth').exists())
+        self.assertFalse((site / 'PySide6/Qt/lib/QtWebEngineCore.framework').exists())
+        self.assertTrue((site / 'PySide6/Qt/lib/QtMultimedia.framework').exists())
+        self.assertTrue((site / 'pyside6_essentials-1.0.dist-info/LICENSE').is_file())
+
+    def test_build_excludes_untracked_media_and_diagnostic_receipts(self):
+        root = self.folder / 'repo'
+        (root / 'app').mkdir(parents=True)
+        (root / 'probes').mkdir()
+        for name in ('app/main.py', 'probes/reader.py', 'probes/report.json', 'app/local.wav'):
+            (root / name).touch()
+        clean = self.folder / 'output'
+        with patch.object(build_macos, 'run', return_value=subprocess.CompletedProcess(
+                [], 0, stdout='app/main.py\0probes/reader.py\0probes/report.json\0')):
+            build_macos.copy_runtime_sources(root, clean)
+        self.assertEqual(sorted(p.relative_to(clean).as_posix() for p in clean.rglob('*') if p.is_file()),
+                         ['app/main.py', 'probes/reader.py'])
+
     def test_studio_startup_environment_prevents_bytecode_through_exec_chain(self):
         from app.studio import StudioController
         qt_environment = StudioController._environment(None)

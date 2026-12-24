@@ -9,6 +9,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
+from app import __version__
 from app.controller import Controller, FileController
 from app.runtime_paths import default_runtime
 
@@ -17,7 +18,8 @@ def main():
     if sys.platform == 'darwin':
         from scripts.repair_qt_metadata import repair_qt_metadata
         repair_qt_metadata()
-    parser = argparse.ArgumentParser(description='包房战神 Qt 开发版')
+    parser = argparse.ArgumentParser(description='包房战神 · 字幕制作与现场联动')
+    parser.add_argument('--version', action='version', version='包房战神 ' + __version__)
     parser.add_argument('--renderer', action='store_true')
     parser.add_argument('--serato-overlay', action='store_true', help='透明字幕叠加到已核验的 Serato 视频输出窗口')
     parser.add_argument('--output', action='store_true')
@@ -36,6 +38,7 @@ def main():
     runtime = Path(args.runtime).resolve() if args.runtime else default_runtime(root)
     application = QApplication(sys.argv)
     application.setApplicationName('包房战神')
+    application.setApplicationVersion(__version__)
     application.setOrganizationName('BaofangZhanshen')
     application.setFont(QFont('PingFang SC', 13))
     from app.lyric_paint import register_lyric_types
@@ -72,6 +75,8 @@ def main():
             ai_settings.shutdown()
         return 2
     if not args.renderer:
+        if not args.smoke_seconds:
+            studio_controller.protectQuit(engine.rootObjects()[0])
         application.aboutToQuit.connect(controller.shutdown)
         application.aboutToQuit.connect(studio_controller.shutdown)
         application.aboutToQuit.connect(studio_preview_provider.shutdown)

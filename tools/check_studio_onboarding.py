@@ -114,7 +114,7 @@ def main(lyrics_only=False):
         window.resize(1440,900);QTest.qWait(80);screens.append(shot('example-1440.png'))
         project=studio.state['projectPath'];studio.openProject(project)
         assert len(studio.state['segments'])==4 and not studio.state['dirty']
-        checks.append('built-in example creates actual original audio/background/lyrics; v3 opens cleanly and preserves previous unsaved work in recovery')
+        checks.append('built-in example uses a silent reference track with background and captions; v3 opens cleanly and preserves previous unsaved work in recovery')
         assert not warnings,'\n'.join(warnings)
         report={'passed':True,'checks':checks,'qmlWarnings':warnings,'screenshots':screens,'exampleProject':project,'syntheticOnly':True,'cloudRequests':0}
         (target/'onboarding-result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2));print(json.dumps(report,ensure_ascii=False))

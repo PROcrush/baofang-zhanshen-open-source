@@ -132,6 +132,7 @@ Item {
         padding: 6
         background: Rectangle { color: Theme.elevated; border.color: Theme.stroke; radius: 10 }
         MenuItem { text: "打开已有工程…"; enabled: simple.editable; onTriggered: if(simple.commitEditing()) simple.studioModel.openProject() }
+        MenuItem { objectName: "simpleOpenDraft"; text: "恢复本机草稿…"; enabled: simple.editable && !!simple.stateData.hasDrafts; onTriggered: if(simple.commitEditing()) simple.studioModel.openDraft() }
         MenuItem { text: "另存一份工程…"; enabled: simple.editable && simple.hasAudio; onTriggered: simple.saveProgress(true) }
         MenuSeparator { visible: (simple.stateData.recentProjects || []).length>0 }
         Repeater {
@@ -154,7 +155,7 @@ Item {
             objectName: "studioToolbar"
             Layout.fillWidth: true; Layout.preferredHeight: 34; spacing: 2
             ToolLink { id: projectButton; objectName: "simpleProjectMenu"; text: "工程"; iconName: "project"; enabled: simple.editable; onClicked: projectMenu.popup(projectButton,0,height+5) }
-            ToolLink { objectName: "simpleSaveProject"; visible: simple.hasAudio; text: simple.stateData.dirty || simple.hasLyricDraft ? "保存进度" : simple.stateData.projectPath ? "已保存" : "保存进度"; iconName: "save"; hint: simple.stateData.projectPath ? "当前工程："+simple.fileName(simple.stateData.projectPath) : "新工程，保存时选择新位置"; enabled: simple.editable; onClicked: simple.saveProgress(false) }
+            ToolLink { objectName: "simpleSaveProject"; visible: simple.hasAudio; text: simple.stateData.openedRecovery ? "草稿另存为" : !simple.stateData.dirty && !simple.hasLyricDraft && simple.stateData.projectPath ? "已保存" : "保存进度"; iconName: "save"; hint: simple.stateData.projectPath ? "当前工程："+simple.fileName(simple.stateData.projectPath) : "新工程，保存时选择新位置"; enabled: simple.editable; onClicked: simple.saveProgress(false) }
             Rectangle { visible: simple.hasAudio; Layout.preferredWidth: 1; Layout.preferredHeight: 16; color: Theme.hairline; Layout.leftMargin: 6; Layout.rightMargin: 6 }
             ToolLink { objectName: "simpleMoreEditing"; iconName: "tools"; text: "更多编辑"; enabled: simple.editable; hint: "时间轴、完整模板和详细设置"; onClicked: if(simple.commitEditing()) simple.advancedRequested() }
             Item { Layout.fillWidth: true }
@@ -187,7 +188,7 @@ Item {
                     Text { text: "制作工程"; color: Theme.text; font.pixelSize: 16; font.weight: Font.Medium }
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.bottomMargin: 6; color: Theme.hairline }
                     StudioButton { objectName: "simpleWelcomeOpen"; text: "打开已有工程"; iconName: "project"; textAlignment: Text.AlignLeft; Layout.fillWidth: true; enabled: simple.editable; onClicked: simple.studioModel.openProject() }
-                    StudioButton { objectName: "simpleOpenExample"; text: "先试用示例"; iconName: "play"; textAlignment: Text.AlignLeft; Layout.fillWidth: true; enabled: simple.editable; onClicked: simple.studioModel.openExampleProject() }
+                    StudioButton { objectName: "simpleOpenExample"; text: "打开静音示例"; iconName: "play"; textAlignment: Text.AlignLeft; Layout.fillWidth: true; enabled: simple.editable; onClicked: simple.studioModel.openExampleProject() }
                     ColumnLayout {
                         visible: (simple.stateData.recentProjects || []).length>0
                         Layout.fillWidth: true; Layout.topMargin: 16; spacing: 5

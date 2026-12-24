@@ -14,7 +14,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from tools.ui_state_smoke import SmokeController, named_items, click, synthetic_state
+from tools.ui_state_smoke import SmokeController, named_items, click, synthetic_state, visual_items
 
 
 def main():
@@ -38,6 +38,20 @@ def main():
         point = item.mapToScene(QPointF(0, 0))
         return point.x(), point.y(), point.x() + item.width(), point.y() + item.height()
 
+    def check_deck_bounds(items):
+        for deck in ('A', 'B'):
+            card = items['deckCard-' + deck]
+            content = items['deckContents-' + deck]
+            assert content.implicitHeight() <= content.height() + 1, f'Deck {deck} status clipped: required {content.implicitHeight()}, available {content.height()}, card {card.height()}'
+            for key in ('deckContents-', 'deckPlaybackState-', 'deckCache-', 'deckDemo-', 'deckPrepare-'):
+                part = items[key + deck]
+                if part.isVisible():
+                    assert bounds(card)[0] <= bounds(part)[0] < bounds(part)[2] <= bounds(card)[2], key + deck + ' spills over the deck'
+
+    # Actual controller badges include both the source and a possible review flag.
+    model.data['deckA'].update(lyricSource='来源未标记', cacheLabel='来源未标记 · 已缓存')
+    model.data['deckB'].update(cacheState='ready', lyricSource='云端识别', cacheLabel='云端识别 · 已缓存 · 待复核', needsReview=True)
+    model.emit_state()
     for width, height in [(1000, 700), (1280, 820), (1440, 900), (1920, 1080)]:
         window.resize(width, height)
         window.setProperty('currentPage', 0)
@@ -58,12 +72,11 @@ def main():
         assert r[3] < routing[1] and routing[3] < p[1]
         a, b = (bounds(items['deckCard-' + deck]) for deck in ('A', 'B'))
         assert abs(a[1] - b[1]) < 1 and a[2] < b[0], 'Decks must be side by side'
-        for deck in ('A', 'B'):
-            card = items['deckCard-' + deck]
-            content = items['deckContents-' + deck]
-            assert content.implicitHeight() <= content.height() + 1, f'Deck {deck} status clipped: required {content.implicitHeight()}, available {content.height()}, card {card.height()}'
+        check_deck_bounds(items)
+        program = next(node for node in visual_items(preview) if node.objectName() == 'programView')
+        assert program.height() >= 100, 'Live monitor too small to review: ' + str(program.height())
         # 歌暮式右栏：来源与隐藏常驻，同步 / 样式 / 插字在标签页里
-        for tab, names in (('liveTab-sync', ('liveTapSync', 'liveOffsetLater', 'source-auto', 'source-A', 'source-B', 'clearOutputButton', 'playbackButton', 'liveOverlayButton', 'liveOutputButton', 'liveOutputStatus', 'liveUpcomingLyric')),
+        for tab, names in (('liveTab-sync', ('liveTapSync', 'liveOffsetLater', 'source-auto', 'source-A', 'source-B', 'clearOutputButton', 'playbackButton', 'liveOverlayButton', 'liveOutputButton', 'liveOutputStatus', 'liveOutputDetail', 'livePreshowButton', 'liveKeyHelpButton', 'liveUpcomingLyric')),
                            ('liveTab-style', ('liveQuickKaraoke', 'liveLyricSweep', 'liveStyleSettings', 'liveDuetColors', 'clearOutputButton')),
                            ('liveTab-message', ('screenTextInput', 'screenTextApply', 'screenExtrasHide', 'clearOutputButton'))):
             click(window, items[tab])
@@ -102,19 +115,59 @@ def main():
     # Lyrics being ready must not imply that a guest output is open.
     window.resize(1000, 700)
     window.setProperty('currentPage', 0)
+    QTest.qWait(100)
     click(window, named_items(window)['liveMonitorToggle'])
+    assert not items['programPreviewFrame'].isVisible()
+    check_deck_bounds(items)
     model.data = synthetic_state('serato')
     model.data.update(outputOpen=False)
     model.emit_state()
     QTest.qWait(80)
     items = named_items(window)
     assert items['liveOutputStatus'].property('text') == '输出未开启'
+    assert items['liveOutputDetail'].isVisible() and '仅本机预览' in items['liveOutputDetail'].property('text')
+    output_button_y = bounds(items['liveOutputButton'])[1]
     assert '正在跟随' in items['liveReadinessTitle'].property('text')
     screenshots.append(str(target / '1000-output-closed.png'))
     assert window.grabWindow().save(screenshots[-1])
     for name in ('liveInputModeCombo', 'connectSeratoButton', 'bridgeStopButton', 'liveDiagnosticsButton', 'liveScreenSettings', 'liveOverlayButton', 'liveOutputButton'):
         b = bounds(items[name])
         assert 0 <= b[0] < b[2] <= 1000 and 0 <= b[1] < b[3] <= 700, name+' clipped in Serato mode'
+    model.data.update(outputOpen=True, outputScreens=[{'name': 'local', 'label': '本机'}],
+                      outputTarget={'screenName': 'missing-display', 'fullScreen': True})
+    model.emit_state()
+    QTest.qWait(80)
+    assert items['liveOutputStatus'].property('text') == '显示器已断开'
+    assert items['liveOutputStatus'].property('tone') == 'amber'
+    assert '普通窗口' in items['liveOutputDetail'].property('text')
+    model.data.update(outputTarget={'screenName': 'local', 'fullScreen': False})
+    model.emit_state()
+    QTest.qWait(80)
+    assert items['liveOutputStatus'].property('tone') == 'amber'
+    assert '第二块屏' in items['liveOutputDetail'].property('text')
+    model.data.update(outputOpen=False, outputRequested=True, outputRecovery={'phase':'waiting','detail':'输出进程意外退出，2 秒后重开（2/3）。'})
+    model.emit_state()
+    QTest.qWait(80)
+    assert '2/3' in items['liveOutputDetail'].property('text') and items['liveOutputDetail'].isVisible()
+    assert items['liveOutputButton'].property('text') == '关闭客屏'
+    assert abs(bounds(items['liveOutputButton'])[1] - output_button_y) < 1, 'Recovery text moved the close button'
+    for code in ('lyrics_ambiguous', 'lyrics_invalid', 'lyrics_version_mismatch'):
+        model.data.update(effectiveSource='none', selection={'reasonCode':code})
+        model.data['deckA'].update(cacheState='missing', lyricMatchReason='ambiguous' if code == 'lyrics_ambiguous' else '')
+        model.emit_state()
+        QTest.qWait(80)
+        assert items['liveNextAction'].property('text') == '去曲库核对'
+        assert items['deckPrepare-A'].property('text') == '核对版本'
+        check_deck_bounds(items)
+        click(window, items['deckPrepare-A' if code == 'lyrics_ambiguous' else 'liveNextAction'])
+        assert window.property('currentPage') == 1
+        window.setProperty('currentPage', 0)
+    # A cached diagnostic from Serato must not redirect replay to version review.
+    model.data.update(inputMode='replay', mode='replay')
+    model.emit_state()
+    QTest.qWait(80)
+    assert items['liveNextAction'].property('text') == '准备这首歌'
+    model.data = synthetic_state('serato')
     model.data.update(outputOpen=True, outputDestination='serato_overlay', overlayStatus={'phase':'waiting','detail':'请打开 Serato Video Output'})
     model.emit_state()
     QTest.qWait(80)
@@ -151,7 +204,9 @@ def main():
     click(window, items['liveMonitorToggle'])
     click(window, items['exitLiveLink'])
     assert window.property('currentPage') == 5 and model.data['stale']
-    checks.append({'outputStates':'closed, waiting, failed and attached remain distinct from lyric readiness', 'hiddenAndStale':'upcoming lyric monitor clears immediately'})
+    checks.append({'outputStates':'closed, missing screen, single screen, recovering, waiting, failed and attached remain distinct from lyric readiness',
+                   'versionConflicts':'ambiguous, invalid and mismatched lyrics lead to the library',
+                   'hiddenAndStale':'upcoming lyric monitor clears immediately'})
     assert not warnings, '\n'.join(warnings)
     report = {'passed': True, 'syntheticOnly': True, 'realDJValidated': False,
               'checks': checks, 'warnings': warnings, 'screenshots': screenshots}

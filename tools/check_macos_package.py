@@ -28,16 +28,25 @@ assert not any('/.venv/' in str(path) for path in sys.path),sys.path
 import PySide6,imageio_ffmpeg,tinytag,pypinyin,segno,mido,rtmidi
 for module in (PySide6,imageio_ffmpeg,tinytag,pypinyin,segno,mido,rtmidi):
     assert inside(module.__file__,root.parent/'python'),module.__file__
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer,QUrl
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
+from app import BUILD_NUMBER, __version__
 from app.runtime_paths import packaged_info,is_packaged_ffmpeg
 from app.native import NativeClock
 from app.serato_overlay import NativeOverlayBridge
 from app.studio import StudioController,file_identity
 from worker.studio_render import find_ffmpeg,probe_media
 info=packaged_info(root)
-for resource in ('ui/Main.qml','ui/ScreenContentPanel.qml','ui/GuestWishControls.qml','ui/ScreenLayers.qml','app/screen_layers.py',
+import plistlib
+plist=plistlib.loads((root.parent.parent / 'Info.plist').read_bytes())
+assert info['version'] == __version__ == plist['CFBundleShortVersionString']
+assert BUILD_NUMBER == plist['CFBundleVersion']
+for name in ('使用手册.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md'):
+    assert (root.parent / name).is_file(), name
+assert not (Path(PySide6.__file__).parent/'Qt/lib/QtWebEngineCore.framework').exists()
+for resource in ('ui/Main.qml','ui/StudioStart.qml','ui/StudioCloseDialog.qml','ui/QuickGuide.qml',
+                 'app/studio_imports.py','ui/ScreenContentPanel.qml','ui/GuestWishControls.qml','ui/ScreenLayers.qml','app/screen_layers.py',
                  'ui/ScreenPersonalPanel.qml','app/screen_library.py',
                  'fixtures/replay_timelines.json','assets/style_presets.json',
                  'build/native/libbaofang_sync.dylib','build/native/libbaofang_overlay.dylib'):
@@ -168,11 +177,12 @@ try:
     subtitles=work/'合成测试.srt'
     subtitles.write_text('1\n00:00:00,250 --> 00:00:01,250\n包房战神\n\n'
                          '2\n00:00:01,500 --> 00:00:02,750\n独立安装包测试\n',encoding='utf-8')
-    studio.chooseAudio(str(audio));idle()
+    studio.importDroppedFiles([QUrl.fromLocalFile(str(path)).toString() for path in (subtitles,audio)]);idle()
     assert studio.state['audioPath']==str(audio),studio.state['status']
     assert abs(studio.state['durationMs']-3000)<2,studio.state['durationMs']
-    studio.chooseSubtitles(str(subtitles));idle()
     assert len(studio.state['segments'])==2,studio.state['status']
+    assert studio.keepDraft() and studio.state['hasDrafts']
+    report.update(pairedImport=True, draftSaved=True, version=__version__)
     project=work/'合成测试.bfstudio.json'
     studio.saveProject(str(project))
     assert project.is_file(),studio.state['status']

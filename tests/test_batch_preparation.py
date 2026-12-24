@@ -6,13 +6,50 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QProcessEnvironment
 
 from app.preparation import PreparationManager
 from app.storage import Library, inspect_audio
 from tests.test_preparation import FakeProcess, FakeTimer, FAKE_KEY
+
+
+class LibrarySelectionTests(unittest.TestCase):
+    def setUp(self):
+        from app.controller import Controller
+
+        self.controller = Controller
+        self.tracks = [{'versionId': key, 'path': key + '.wav'} for key in ('a', 'b', 'c')]
+        self.state = SimpleNamespace(_offline_rows=self.tracks, _planning_library=False,
+                                     _import_paths=[], index_pending={}, scanner=None,
+                                     notice=Mock(), refresh_offline_library=Mock(), stateChanged=Mock(),
+                                     preparation_action=Mock(), index_audio=Mock())
+        self.state._plan_library_rows = lambda rows: Controller._plan_library_rows(self.state, rows)
+        self.state._finish_library_identity = lambda: Controller._finish_library_identity(self.state)
+        self.state.library_track = lambda version, **kw: dict(
+            next(row for row in self.tracks if row['versionId'] == version), identityVerified=version != 'c')
+
+    def test_selection_never_falls_back_to_entire_library(self):
+        for versions in ([], ['a', 'gone'], ['a', None]):
+            self.controller.planLibrarySelection(self.state, versions)
+        self.assertEqual(self.state.notice.call_count, 3)
+        self.state.preparation_action.assert_not_called()
+        self.state.index_audio.assert_not_called()
+
+    def test_order_survives_mixed_cached_and_pending_identity_checks(self):
+        self.controller.planLibrarySelection(self.state, ['c', 'a', 'c'])
+        self.state.preparation_action.assert_not_called()
+        self.state.index_audio.call_args.args[1](self.tracks[2])
+        self.state.preparation_action.assert_called_once_with(
+            'plan_batch', [dict(self.tracks[i], identityVerified=True) for i in (2, 0)])
+
+    def test_changed_audio_aborts_entire_selection(self):
+        self.controller.planLibrarySelection(self.state, ['b', 'c'])
+        self.state.index_audio.call_args.args[1]({'versionId': 'other'})
+        self.state.preparation_action.assert_not_called()
+        self.assertIn('文件核验未通过', self.state.notice.call_args.args[0])
 
 
 class BatchPreparationTests(unittest.TestCase):

@@ -28,7 +28,7 @@ from worker.cloud_pipeline import run_job
 
 
 def main():
-    report_dir = ROOT / 'runtime/test-20261009/offline-playback'
+    report_dir = Path(os.environ.get('BAOFANG_UI_CHECK_DIR', ROOT / 'runtime/test-20261009')).resolve() / 'offline-playback'
     report_dir.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix='run-', dir=report_dir))
     folder = run_dir / '待演出曲库'

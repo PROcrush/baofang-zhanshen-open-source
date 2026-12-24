@@ -2,6 +2,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from app.live_settings import line_starts, tap_offset
 from app.setlist import MAX_ITEMS, Setlist
@@ -94,6 +96,23 @@ class SetlistTest(unittest.TestCase):
         self.assertEqual(Setlist(self.path).items, ['sha256:b'])
         setlist.clear()
         self.assertEqual(Setlist(self.path).items, [])
+
+    def test_clear_failure_keeps_song_and_does_not_report_success(self):
+        from app.controller import Controller
+
+        playlist = Setlist(self.path)
+        playlist.add('sha256:a')
+        playlist.set_played(0, True)
+        state = SimpleNamespace(setlist=playlist, notice=Mock())
+        state.setlist_action = lambda *args: Controller.setlist_action(state, *args)
+        with patch.object(playlist, 'save', side_effect=OSError('空间不足')):
+            for played_only in (False, True):
+                state.notice.reset_mock()
+                Controller.clearSetlist(state, played_only)
+                state.notice.assert_called_once_with('歌单未保存：空间不足')
+                self.assertEqual(playlist.items, ['sha256:a'])
+                self.assertEqual(playlist.played, {'sha256:a'})
+        self.assertEqual(Setlist(self.path).items, ['sha256:a'])
 
     def test_bad_file_and_limits(self):
         self.path.write_text('{oops')

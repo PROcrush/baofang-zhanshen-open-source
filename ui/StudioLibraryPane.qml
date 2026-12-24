@@ -64,7 +64,7 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 3
                         Text { text: "歌曲音频"; color: Theme.text; font.pixelSize: 15; font.bold: true }
-                        Text { Layout.fillWidth: true; text: library.stateData.audioTitle || "仅支持 1 首歌曲"; color: Theme.secondary; font.pixelSize: 11; elide: Text.ElideMiddle }
+                        Text { Layout.fillWidth: true; text: library.stateData.audioTitle || "MP3、WAV、FLAC、M4A 等"; color: Theme.secondary; font.pixelSize: 11; elide: Text.ElideMiddle }
                     }
                     Text { visible: !!library.stateData.audioPath; text: library.clock(library.stateData.durationMs); color: Theme.secondary; font.family: Theme.numberFont; font.pixelSize: 11 }
                 }
@@ -72,14 +72,14 @@ Item {
                 StudioButton {
                     objectName: library.stateData.audioPath ? "studioChooseAudio" : "studioStartAudio"
                     Layout.fillWidth: true; implicitHeight: 36; iconName: "import"
-                    text: library.stateData.audioPath ? "更换歌曲" : "点击导入歌曲"
+                    text: library.stateData.audioPath ? "更换歌曲" : "从本机导入"
                     enabled: library.editable; onClicked: if(!library.commitEdits || library.commitEdits()) library.studioModel.chooseAudio()
                 }
             }
         }
         RowLayout {
             visible: !!library.stateData.audioPath && !(library.stateData.segments || []).length; Layout.fillWidth: true; spacing: 5
-            StudioButton { objectName: "studioLibrarySubtitles"; Layout.fillWidth: true; text: "导入歌词"; tone: "primary"; implicitHeight: 32; enabled: library.editable; onClicked: { library.pageSelected(1); library.studioModel.chooseSubtitles(); } }
+            StudioButton { objectName: "studioLibrarySubtitles"; Layout.fillWidth: true; text: "导入歌词"; tone: "primary"; implicitHeight: 32; enabled: library.editable; onClicked: if(!library.commitEdits || library.commitEdits()) { library.pageSelected(1); library.studioModel.chooseSubtitles(); } }
             StudioButton { objectName: "studioLibraryRecognize"; Layout.fillWidth: true; text: "云端识别"; implicitHeight: 32; enabled: library.editable; onClicked: library.cloudRecognitionRequested() }
         }
         StackLayout {
@@ -90,8 +90,39 @@ Item {
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ColumnLayout {
                 width: materialsScroll.availableWidth; spacing: 10
+                ColumnLayout {
+                    visible: !library.stateData.audioPath
+                    Layout.fillWidth: true; Layout.margins: 10
+                    spacing: 16
+                    Repeater {
+                        model: [
+                            {icon: "lyrics", title: "添加歌词", detail: "导入带时码的歌词，或选择云端识别。"},
+                            {icon: "play", title: "试听校对", detail: "按空格播放，点击歌词定位到那一句。"},
+                            {icon: "export", title: "保存与导出", detail: "保存工程方便修改，导出视频用于播放。"}
+                        ]
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true; spacing: 10
+                            StudioIcon {
+                                Layout.preferredWidth: 17; Layout.preferredHeight: 17
+                                Layout.alignment: Qt.AlignTop; Layout.topMargin: 2
+                                name: modelData.icon; ink: Theme.muted
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Text { text: modelData.title; font.pixelSize: 13; color: Theme.secondary }
+                                Text {
+                                    Layout.fillWidth: true; text: modelData.detail
+                                    font.pixelSize: 11; wrapMode: Text.Wrap; lineHeight: 1.2; color: Theme.muted
+                                }
+                            }
+                        }
+                    }
+                }
                 Button {
                     id: backgroundImport
+                    visible: !!library.stateData.audioPath
                     objectName: "studioChooseBackground"
                     Layout.fillWidth: true; Layout.preferredHeight: library.stateData.backgroundPath ? 96 : 126
                     enabled: library.editable && !!library.stateData.audioPath; hoverEnabled: true; opacity: enabled ? 1 : 0.5
@@ -105,7 +136,7 @@ Item {
                             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 40; height: 40; radius: 20; color: "#47315e"
                                 StudioIcon { anchors.centerIn: parent; width: 23; height: 23; name: "background"; ink: Theme.accent }
                             }
-                            Text { width: parent.width; text: library.stateData.backgroundPath ? "更换背景画面" : "点击导入背景"; color: Theme.text; font.pixelSize: 13; font.weight: Font.Medium; horizontalAlignment: Text.AlignHCenter }
+                            Text { width: parent.width; text: library.stateData.backgroundPath ? "更换背景画面" : "导入背景"; color: Theme.text; font.pixelSize: 13; font.weight: Font.Medium; horizontalAlignment: Text.AlignHCenter }
                             Text { width: parent.width; text: library.stateData.backgroundTitle || "选择视频或图片"; color: Theme.secondary; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle }
                         }
                     }
@@ -144,6 +175,7 @@ Item {
 选择素材后，点击“加入画面轨道”。"; color: Theme.muted; font.pixelSize: 10; wrapMode: Text.Wrap; lineHeight: 1.5 }
                 }
                 GridLayout {
+                    visible: !!library.stateData.audioPath
                     Layout.fillWidth: true; columns: 2; columnSpacing: 4; rowSpacing: 4
                     StudioButton { objectName: "studioAddText"; Layout.fillWidth: true; text: "添加文字"; iconName: "lyrics"; implicitHeight: 30; enabled: library.editable && !!library.stateData.audioPath; onClicked: { library.studioModel.addText(); library.objectSelected("text"); } }
                     StudioButton { objectName: "studioAddColor"; Layout.fillWidth: true; text: "纯色分镜"; iconName: "background"; implicitHeight: 30; enabled: library.editable && !!library.stateData.audioPath; onClicked: { library.studioModel.addColorClip(); library.objectSelected("clip"); } }
@@ -181,7 +213,7 @@ Item {
                     }
                     Text { visible: lyricList.count===0; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: 25; text: "导入字幕后，\n在这里逐句修改。"; color: Theme.muted; font.pixelSize: 11; lineHeight: 1.5; horizontalAlignment: Text.AlignHCenter }
                 }
-                StudioButton { Layout.fillWidth: true; text: "导入歌词字幕"; iconName: "lyrics"; implicitHeight: 29; enabled: library.editable && !!library.stateData.audioPath; onClicked: library.studioModel.chooseSubtitles() }
+                StudioButton { Layout.fillWidth: true; text: "导入歌词字幕"; iconName: "lyrics"; implicitHeight: 29; enabled: library.editable && !!library.stateData.audioPath; onClicked: if(!library.commitEdits || library.commitEdits()) library.studioModel.chooseSubtitles() }
             }
             ScrollView {
                 id: concertScroll

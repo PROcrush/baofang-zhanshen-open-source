@@ -20,7 +20,9 @@ import sysconfig
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.13.0'
+sys.path.insert(0, str(ROOT))
+from app import BUILD_NUMBER, __version__ as VERSION
+
 IDENTIFIER = 'local.baofangzhanshen.mac'
 NAME = '包房战神'
 MINIMUM = '15.0'
@@ -52,6 +54,56 @@ def copy_tree(source, target):
             copied = target / original.relative_to(source)
             if not original.is_symlink() and copied.is_file():
                 copied.chmod(original.stat().st_mode & 0o777)
+
+
+# The development environment can contain unrelated tools. Copy only the
+# imported runtime packages and their corresponding license/metadata folders.
+RUNTIME_PACKAGES = {
+    'PySide6': ('pyside6_essentials', 'pyside6_addons'),
+    'shiboken6': ('shiboken6',),
+    'imageio_ffmpeg': ('imageio_ffmpeg',),
+    'pypinyin': ('pypinyin',),
+    'tinytag': ('tinytag',),
+    'segno': ('segno',),
+    'mido': ('mido',),
+    'packaging': ('packaging',),
+    'rtmidi': ('python_rtmidi',),
+}
+
+
+def copy_dependencies(installed, site):
+    for module, distributions in RUNTIME_PACKAGES.items():
+        copy_tree(installed / module, site / module)
+        for name in distributions:
+            metadata = list(installed.glob(name + '-*.dist-info'))
+            if len(metadata) != 1:
+                raise RuntimeError('请核对构建环境的依赖版本：' + name)
+            copy_tree(metadata[0], site / metadata[0].name)
+
+
+def trim_web_modules(site):
+    # The desktop application uses Qt Quick and Multimedia, no embedded browser.
+    qt = site / 'PySide6'
+    for pattern in ('QtWebEngine*', 'QtWebView*', 'Qt/lib/QtWebEngine*.framework',
+                    'Qt/lib/QtWebView*.framework', 'Qt/qml/QtWebEngine', 'Qt/qml/QtWebView',
+                    'Qt/plugins/webview', 'Qt/translations/qtwebengine_*.qm'):
+        for entry in qt.glob(pattern):
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+
+
+def copy_runtime_sources(root, source):
+    paths = run('git', 'ls-files', '-z', '--', 'app', 'ui', 'worker', 'fixtures', 'probes',
+                cwd=root, capture_output=True, text=True).stdout.split('\0')
+    for name in filter(None, paths):
+        path = root / name
+        if name.startswith('probes/') and path.suffix != '.py':
+            continue
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            raise RuntimeError('应用资源必须来自本仓库：' + name)
+        copy_file(path, source / name)
 
 
 def remove_legacy_asr(site):
@@ -140,7 +192,8 @@ def build(args):
         print('Copying standalone Python and dependencies', flush=True)
         copy_tree(Path(sys.base_prefix), private_python)
         shutil.rmtree(site, ignore_errors=True)
-        copy_tree(Path(sysconfig.get_paths()['purelib']), site)
+        copy_dependencies(Path(sysconfig.get_paths()['purelib']), site)
+    trim_web_modules(site)
     remove_legacy_asr(site)
     copy_file(ROOT / 'scripts/packaged_sitecustomize.py', site / 'sitecustomize.py')
     # The app uses Python sqlite3. These unused optional Qt SQL drivers refer
@@ -153,11 +206,9 @@ def build(args):
     # Clear only the generated source subtree, never the workspace/runtime.
     if source.exists():
         shutil.rmtree(source)
-    for name in ('app', 'worker', 'ui', 'fixtures'):
-        copy_tree(ROOT / name, source / name)
-    # Runtime code only: probes also contains historical machine diagnostics.
-    for path in (ROOT / 'probes').rglob('*.py'):
-        copy_file(path, source / path.relative_to(ROOT))
+    copy_runtime_sources(ROOT, source)
+    for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+        copy_file(ROOT / name, resources / name)
     copy_file(ROOT / 'scripts/repair_qt_metadata.py', source / 'scripts/repair_qt_metadata.py')
     copy_file(ROOT / 'assets/style_presets.json', source / 'assets/style_presets.json')
     (resources / 'bin').mkdir(exist_ok=True)
@@ -201,10 +252,10 @@ def build(args):
         'CFBundleIdentifier': IDENTIFIER, 'CFBundleName': NAME, 'CFBundleDisplayName': NAME,
         'CFBundleExecutable': 'baofang', 'CFBundlePackageType': 'APPL',
         'CFBundleIconFile': 'AppIcon',
-        'CFBundleShortVersionString': VERSION, 'CFBundleVersion': '130',
+        'CFBundleShortVersionString': VERSION, 'CFBundleVersion': BUILD_NUMBER,
         'LSMinimumSystemVersion': MINIMUM, 'NSHighResolutionCapable': True,
         'NSPrincipalClass': 'NSApplication', 'LSArchitecturePriority': ['arm64'],
-        'NSHumanReadableCopyright': '包房战神 · 私人测试版',
+        'NSHumanReadableCopyright': '包房战神 · 字幕制作与现场联动',
         'NSAppleEventsUsageDescription': '打开用户选择的文件和辅助功能设置。'})
     icon(resources)
     revision = run('git', 'rev-parse', 'HEAD', cwd=ROOT, capture_output=True, text=True).stdout.strip()
@@ -239,8 +290,8 @@ def build(args):
     applications = output / 'Applications'
     applications.unlink(missing_ok=True)
     applications.symlink_to('/Applications')
-    published = ROOT / 'dist'
-    published.mkdir(exist_ok=True)
+    published = ROOT / 'dist' / VERSION
+    published.mkdir(parents=True, exist_ok=True)
     for name in ('使用手册.html', '使用手册.md', '第三方组件.json', '构建信息.json'):
         copy_file(output / name, published / name)
     if args.archives:

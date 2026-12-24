@@ -6,6 +6,7 @@ Rectangle {
     id: bar
     required property int page
     required property string liveTone
+    property string liveDetail: ""
     required property string liveStatus
     required property bool lyricsHidden
     property alias commandHost: commands
@@ -36,7 +37,7 @@ Rectangle {
         Rectangle { visible: bar.page!==0; Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: Theme.toneInk(bar.liveTone) }
         StudioButton {
             objectName: "globalLiveStatus"; visible: bar.page!==0
-            text: bar.liveStatus; hint: "查看现场歌词来源与客屏输出"; font.pixelSize: 11; padding: 5
+            text: bar.liveStatus; hint: bar.liveDetail + "\n点击返回现场联动"; font.pixelSize: 11; padding: 5
             onClicked: bar.navigate(0)
         }
         StudioButton {

@@ -55,6 +55,20 @@ class StudioUsabilityTests(unittest.TestCase):
         self.assertTrue(self.studio.state['dirty'])
         self.assertIn('工程文件已变化', self.studio.state['status'])
 
+    def test_quick_save_rechecks_project_after_slow_media_validation(self):
+        project = self.folder / '歌曲.bfstudio.json'
+        self.assertTrue(self.studio.saveProject(str(project)))
+        self.studio.updateSegment(0, '本地修改')
+        external = json.loads(project.read_text())
+        external['segments'][0]['text'] = '另一窗口保存'
+        with patch.object(self.studio, '_validate_composition_sources',
+                          side_effect=lambda: project.write_text(json.dumps(external))):
+            self.assertFalse(self.studio.saveProject())
+        self.assertEqual(json.loads(project.read_text()), external)
+        self.assertEqual(self.studio.state['segments'][0]['text'], '本地修改')
+        self.assertTrue(self.studio.state['dirty'])
+        self.assertIn('工程文件已变化', self.studio.state['error'])
+
     def test_next_song_has_a_new_save_target_and_preserves_unsaved_previous_song(self):
         original = self.folder / '第一首.bfstudio.json'
         self.studio.saveProject(str(original))
@@ -144,6 +158,62 @@ class StudioUsabilityTests(unittest.TestCase):
         self.assertEqual(recovery.read_bytes(), before)
         self.assertTrue(project.is_file())
         self.assertNotIn(str(recovery), self.studio._recent_projects.paths)
+
+    def test_close_draft_can_be_discovered_after_restart_without_overwriting_original(self):
+        original = self.folder / '首版.bfstudio.json'
+        self.assertTrue(self.studio.saveProject(str(original)))
+        before = original.read_bytes()
+        self.assertTrue(self.studio.keepDraft())
+        self.assertFalse(self.studio.state['hasDrafts'])
+        self.studio.updateSegment(0, '离开时的最后一句')
+        self.assertTrue(self.studio.keepDraft())
+        draft, = (self.studio.runtime / 'studio-recovery').glob('*.bfstudio.json')
+        self.assertIn(self.audio.stem, draft.name)
+        saved_draft = draft.read_bytes()
+        other = StudioController(ROOT, self.studio.runtime)
+        self.addCleanup(other.shutdown)
+        self.assertTrue(other.state['hasDrafts'])
+        with patch('app.studio.QFileDialog.getOpenFileName', return_value=(str(draft), '')) as dialog:
+            other.openDraft()
+        self.assertEqual(dialog.call_args.args[2], str(draft.parent))
+        self.assertEqual(other.state['segments'][0]['text'], '离开时的最后一句')
+        self.assertTrue(other.state['openedRecovery'])
+        self.assertFalse(other.state['dirty'])
+        self.assertFalse(other.saveProject(str(original)))
+        self.assertFalse(other.saveProject(str(draft)))
+        self.assertTrue(other.saveProject(str(self.folder / '恢复版本.bfstudio.json')))
+        self.assertFalse(other.state['openedRecovery'])
+        self.assertEqual(original.read_bytes(), before)
+        self.assertEqual(draft.read_bytes(), saved_draft)
+
+    def test_failed_save_does_not_acknowledge_close_or_damage_previous_file(self):
+        target = self.folder / '原工程.bfstudio.json'
+        self.assertTrue(self.studio.saveProject(str(target)))
+        before = target.read_bytes()
+        self.studio.updateSegment(0, '等待保存的内容')
+        with patch('app.studio.MAX_PROJECT_BYTES', 100):
+            self.assertFalse(self.studio.saveProject())
+            self.assertFalse(self.studio.keepDraft())
+        self.assertIn('工程超过', self.studio.state['error'])
+        with patch.object(Path, 'replace', side_effect=OSError('空间不足')):
+            self.assertFalse(self.studio.saveProject())
+            self.assertFalse(self.studio.keepDraft())
+        self.assertTrue(self.studio.state['dirty'])
+        self.assertEqual(target.read_bytes(), before)
+        self.assertFalse(self.studio.state['hasDrafts'])
+        self.assertFalse(list(self.folder.rglob('*.tmp')))
+
+    def test_save_never_follows_symlink_pointing_at_current_project(self):
+        target = self.folder / '原工程.bfstudio.json'
+        self.assertTrue(self.studio.saveProject(str(target)))
+        before = target.read_bytes()
+        link = self.folder / '链接.bfstudio.json'
+        link.symlink_to(target)
+        self.studio.updateSegment(0, '不应覆盖')
+        self.assertFalse(self.studio.saveProject(str(link)))
+        self.assertTrue(self.studio.state['dirty'])
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_bytes(), before)
 
     def test_export_to_renders_verifies_and_saves_in_one_action(self):
         output = self.folder / '带声音的成片'

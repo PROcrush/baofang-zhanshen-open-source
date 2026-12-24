@@ -9,11 +9,12 @@ import re
 import signal
 import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Property, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, Property, QProcess, QProcessEnvironment, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog
 
 from app.studio_tools import correct_reference, load_subtitles
 from app.karaoke import token_cursor
@@ -24,6 +25,7 @@ from worker.style_catalog import TRADITIONAL_KARAOKE_STYLE, template_settings
 
 PROJECT_KIND = 'baofang-studio-project'
 PROJECT_VERSION = 3
+MAX_PROJECT_BYTES = 16 * 1024 * 1024
 DEFAULT_SETTINGS = {'fontSize': 42, 'fontFamily': 'PingFang SC', 'templateId': 'none',
                     'effectId': 'none', 'width': 854, 'height': 480,
                     'layoutId': 'standard', 'textColor': '#FFFFFF', 'highlightColor': '#75E6DB',
@@ -33,6 +35,34 @@ DEFAULT_SETTINGS = {'fontSize': 42, 'fontFamily': 'PingFang SC', 'templateId': '
                     'backgroundColor': '#101622', 'bpm': 120, 'fps': 24, 'layoutParameters': {}}
 DEFAULT_SETTINGS.update(TRADITIONAL_KARAOKE_STYLE, templateId='karaoke',
                         entranceId='none', exitId='none', fadeMs=0, lyricSweep=True)
+
+
+def _write_project(output, payload, previous_identity=None):
+    """Publish only complete documents that fit the same limit as openProject."""
+    content = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False).encode('utf-8')
+    if len(content) > MAX_PROJECT_BYTES:
+        content = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    if len(content) > MAX_PROJECT_BYTES:
+        raise ValueError('工程超过 16 MB，请先减少素材或字幕数量')
+    temporary = output.with_name('.' + uuid.uuid4().hex + '.tmp')
+    created = False
+    try:
+        with temporary.open('xb') as stream:
+            created = True
+            stream.write(content)
+        # Media verification and JSON serialization may take long enough for a
+        # second editor to update the same project. Recheck just before publish.
+        if previous_identity:
+            try:
+                check_identity(previous_identity)
+            except (OSError, ValueError) as error:
+                raise ValueError('工程文件已变化或不可用，请另存为或重新打开，避免覆盖其他改动') from error
+        elif output.exists() or output.is_symlink():
+            raise ValueError('目标文件已存在，请选择新文件名')
+        temporary.replace(output)
+    finally:
+        if created:
+            temporary.unlink(missing_ok=True)
 
 
 def file_identity(path):
@@ -147,6 +177,34 @@ def load_catalogs():
     return copy.deepcopy(TEMPLATES), copy.deepcopy(EFFECTS), counts, materials
 
 
+class _StudioQuitGuard(QObject):
+    """Route application-wide Quit through the same confirmation as window close."""
+
+    def __init__(self, window, dialog):
+        super().__init__(window)
+        self._app = QApplication.instance()
+        self._dialog = dialog
+        dialog.needsConfirmationChanged.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        # Keep Python out of Qt's event path when no studio work is pending.
+        if self._dialog.property('needsConfirmation'):
+            self._app.installEventFilter(self)
+        else:
+            self._app.removeEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if watched is self._app and event.type() == QEvent.Type.Quit:
+            window = self.parent()
+            if window.isVisible():
+                event.ignore()
+                if self._app.activeModalWidget() is None:
+                    window.close()
+                return True
+        return False
+
+
 class StudioController(StudioPlayback):
     stateChanged = Signal()
 
@@ -168,6 +226,7 @@ class StudioController(StudioPlayback):
                        'savedVideoUrl': '', 'savedVideoCurrent': False,
                        'backgroundPath': '', 'backgroundTitle': '', 'backgroundUrl': '',
                        'backgroundIsImage': False, 'referencePath': '', 'projectPath': '', 'recoveryPath': '',
+                       'openedRecovery': False, 'hasDrafts': self._has_drafts(),
                        'settings': dict(DEFAULT_SETTINGS),
                        'templates': templates, 'effects': effects,
                        'materials': materials, 'capabilities': counts,
@@ -189,7 +248,11 @@ class StudioController(StudioPlayback):
         self._recent_projects = RecentProjects(self.runtime)
         self._state['recentProjects'] = self._recent_projects.rows()
         self._saved_project_identity = None
-        self._opened_recovery = False
+
+    def protectQuit(self, window):
+        dialog = window.findChild(QObject, 'studioCloseDialog')
+        if dialog is not None:
+            self._quit_guard = _StudioQuitGuard(window, dialog)
 
     @Property('QVariantMap', notify=stateChanged)
     def state(self):
@@ -225,6 +288,14 @@ class StudioController(StudioPlayback):
     def _snapshot(self):
         return copy.deepcopy(self._content())
 
+    def _has_drafts(self):
+        directory = self.runtime / 'studio-recovery'
+        try:
+            return not directory.is_symlink() and any(
+                item.is_file() and not item.is_symlink() for item in directory.glob('*.bfstudio.json'))
+        except OSError:
+            return False
+
     def _save_dirty_recovery(self):
         if self._content_key() == self._saved_content:
             return ''
@@ -232,21 +303,39 @@ class StudioController(StudioPlayback):
         if directory.is_symlink():
             raise ValueError('恢复副本目录不能是符号链接，当前工程保持原样')
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        output = directory / (uuid.uuid4().hex + '.bfstudio.json')
-        temporary = output.with_suffix('.tmp')
+        title = Path(self._state['audioTitle'] or '制作设置').stem
+        title = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', title)[:40]
+        output = directory / f'{datetime.now():%Y-%m-%d %H.%M.%S} {title} {uuid.uuid4().hex}.bfstudio.json'
         payload = {'kind': PROJECT_KIND, 'version': PROJECT_VERSION, 'projectId': self._project_id,
                    'engineId': ENGINE_ID, 'isRecovery': True,
                    'recoveryOfProjectPath': self._state['projectPath'], **self._snapshot()}
-        created = False
-        try:
-            with temporary.open('x', encoding='utf-8') as stream:
-                created = True
-                json.dump(payload, stream, ensure_ascii=False, indent=2, allow_nan=False)
-            temporary.replace(output)
-        finally:
-            if created and temporary.exists():
-                temporary.unlink()
+        _write_project(output, payload)
+        self._state['hasDrafts'] = True
         return str(output)
+
+    @Slot(result=bool)
+    def keepDraft(self):
+        if self._state['busy']:
+            return False
+        try:
+            self._save_dirty_recovery()
+            return True
+        except (OSError, ValueError, TypeError) as error:
+            self._failure('保留草稿失败：' + str(error))
+            return False
+
+    @Slot()
+    def openDraft(self):
+        if self._state['busy']:
+            return
+        if not self._has_drafts():
+            self._state['hasDrafts'] = False
+            self._failure('找不到本机草稿，请检查恢复目录')
+            return
+        path, _ = QFileDialog.getOpenFileName(None, '恢复本机草稿', str(self.runtime / 'studio-recovery'),
+                                              '包房战神制作工程 (*.bfstudio.json)')
+        if path:
+            self.openProject(path)
 
     def _remember(self):
         self._undo.append(self._snapshot())
@@ -415,6 +504,23 @@ class StudioController(StudioPlayback):
         path.write_text(json.dumps(value, ensure_ascii=False, allow_nan=False), encoding='utf-8')
         return path
 
+    @Slot('QStringList')
+    def importDroppedFiles(self, urls):
+        if self._state['busy']:
+            return
+        from app.studio_imports import dropped_files
+        try:
+            files = dropped_files(urls, bool(self._sources['audio']))
+        except (OSError, ValueError) as error:
+            self._failure(str(error))
+            return
+        if 'project' in files:
+            self.openProject(files['project'])
+        elif 'audio' in files:
+            self._import_audio(files['audio'], files.get('lyrics'))
+        else:
+            self.chooseSubtitles(files['lyrics'])
+
     @Slot()
     @Slot(str)
     def chooseAudio(self, path=''):
@@ -424,11 +530,15 @@ class StudioController(StudioPlayback):
             path, _ = QFileDialog.getOpenFileName(None, '导入歌曲', '', '音频 (*.wav *.mp3 *.flac *.m4a *.aac *.aiff *.aif *.ogg);;所有文件 (*)')
         if not path:
             return
+        self._import_audio(path)
+
+    def _import_audio(self, path, lyrics_path=None):
         try:
             identity = file_identity(path)
             if identity == self._sources['audio']:
                 return
-            if not self._start_job('正在读取歌曲，完成后可直接试听'):
+            lyrics = file_identity(lyrics_path) if lyrics_path else None
+            if not self._start_job('正在读取歌曲和歌词' if lyrics else '正在读取歌曲，完成后可直接试听'):
                 return
             def loaded(data):
                 if not any(row.get('codec_type') == 'audio' for row in data.get('streams', [])):
@@ -436,6 +546,8 @@ class StudioController(StudioPlayback):
                 duration = float(data['format']['duration']) * 1000
                 if not math.isfinite(duration) or duration <= 0:
                     raise ValueError('无法确定音频时长')
+                # Validate both files before replacing any part of the current project.
+                rows = self._read_subtitles(lyrics, duration) if lyrics else []
                 check_identity(identity)
                 # A different song starts a new project. Preserve unsaved work
                 # before changing its save target or clearing the timeline.
@@ -447,11 +559,11 @@ class StudioController(StudioPlayback):
                 self._redo.clear()
                 self._project_id = str(uuid.uuid4())
                 self._saved_project_identity = None
-                self._opened_recovery = False
+                self._saved_content = None
                 self._sources['audio'] = identity
                 self._sources['reference'] = None
-                self._state.update(durationMs=duration, segments=[], positionMs=0, busy=False,
-                                   projectPath='', resultPath='', resultUrl='', savedVideoPath='',
+                self._state.update(durationMs=duration, segments=rows, positionMs=0, busy=False,
+                                   projectPath='', openedRecovery=False, resultPath='', resultUrl='', savedVideoPath='',
                                    savedVideoUrl='', savedVideoCurrent=False, previewMode='layout',
                                    recoveryPath=recovery or self._state['recoveryPath'],
                                    progress=1, status='新歌曲工程已建立，保存时会选择新位置' +
@@ -466,6 +578,15 @@ class StudioController(StudioPlayback):
             self._probe(identity['path'], loaded)
         except (OSError, ValueError) as error:
             self._failure('导入歌曲失败：' + str(error))
+
+    def _read_subtitles(self, source, duration_ms):
+        data = load_subtitles(source['path'], duration=duration_ms / 1000)
+        rows = from_recognition(data, duration_ms)
+        if not rows:
+            raise ValueError('字幕文件中没有有效字幕')
+        check_identity(source)
+        self._write_json('imported.json', data)
+        return rows
 
     @Slot()
     @Slot(str)
@@ -483,12 +604,7 @@ class StudioController(StudioPlayback):
             source = file_identity(path)
             if not self._start_job('正在解析本地字幕'):
                 return
-            data = load_subtitles(source['path'], duration=self._state['durationMs'] / 1000)
-            rows = from_recognition(data, self._state['durationMs'])
-            if not rows:
-                raise ValueError('字幕文件中没有有效字幕')
-            check_identity(source)
-            self._write_json('imported.json', data)
+            rows = self._read_subtitles(source, self._state['durationMs'])
             self._remember()
             self._state.update(segments=rows, busy=False, progress=1, status=f'已独立解析 {len(rows)} 句字幕')
             self._emit()
@@ -732,33 +848,29 @@ class StudioController(StudioPlayback):
                                 '已开启跟唱 · 按句估算扫色')
         self._emit()
 
-    @Slot()
-    @Slot(str)
+    @Slot(result=bool)
+    @Slot(str, result=bool)
     def saveProject(self, path=''):
         if self._state['busy']:
-            return
+            return False
         if not self._sources['audio']:
             self._failure('请先导入歌曲')
-            return
-        if not path and self._state['projectPath'] and not self._opened_recovery:
+            return False
+        if not path and self._state['projectPath'] and not self._state['openedRecovery']:
             path = self._state['projectPath']
         if not path:
             path, _ = QFileDialog.getSaveFileName(None, '保存包房战神制作工程',
                          self._project_save_suggestion(),
                          '包房战神制作工程 (*.bfstudio.json)')
         if not path:
-            return
+            return False
         try:
-            output = Path(path).expanduser().resolve()
+            output = Path(path).expanduser()
             if not output.suffix:
                 output = output.with_suffix('.bfstudio.json')
-            if self._saved_project_identity and str(output) == self._saved_project_identity['path']:
-                try:
-                    check_identity(self._saved_project_identity)
-                except (OSError, ValueError) as error:
-                    raise ValueError('工程文件已变化或不可用，请另存为或重新打开，避免覆盖其他改动') from error
             if output.suffix != '.json' or output.is_symlink():
                 raise ValueError('请保存为独立 .bfstudio.json 工程')
+            output = output.resolve()
             for identity in self._sources.values():
                 if identity:
                     check_identity(identity)
@@ -767,29 +879,39 @@ class StudioController(StudioPlayback):
             self._validate_composition_sources()
             for source in self._state['composition']['sources'].values():
                 if output == Path(source['identity']['path']):raise ValueError('工程不能覆盖制作素材')
-            if output.exists():
+            previous_identity = None
+            if self._state['openedRecovery'] and output.exists():
+                raise ValueError('请为恢复的草稿选择新文件名，避免覆盖已有工程')
+            if self._saved_project_identity and str(output) == self._saved_project_identity['path']:
+                previous_identity = self._saved_project_identity
+            elif output.exists():
+                if output.stat().st_size > MAX_PROJECT_BYTES:
+                    raise ValueError('该文件过大，请另存为新文件')
+                previous_identity = file_identity(output)
                 previous = json.loads(output.read_text())
-                if not isinstance(previous, dict) or previous.get('kind') != PROJECT_KIND or previous.get('projectId') != self._project_id:
+                if (not isinstance(previous, dict) or previous.get('kind') != PROJECT_KIND
+                        or previous.get('projectId') != self._project_id or previous.get('isRecovery')):
                     raise ValueError('该文件不是当前工程，请另存为新文件')
             payload = {'kind': PROJECT_KIND, 'version': PROJECT_VERSION, 'projectId': self._project_id,
                        'engineId': ENGINE_ID, **self._snapshot()}
-            temporary = output.with_name(output.name + '.' + uuid.uuid4().hex + '.tmp')
-            temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
-            temporary.replace(output)
-            self._state.update(projectPath=str(output), status='工程已保存；源音频和背景文件未改动')
-            self._saved_content = self._content_key()
+            _write_project(output, payload, previous_identity)
             self._saved_project_identity = file_identity(output)
-            self._opened_recovery = False
+            self._state.update(projectPath=str(output), openedRecovery=False, status='工程已保存，源音频和背景文件未改动')
+            self._saved_content = self._content_key()
             self._recent_projects.remember(output)
             self._state['recentProjects'] = self._recent_projects.rows()
             self._emit()
+            return True
         except (OSError, ValueError, TypeError) as error:
             self._failure('保存工程失败：' + str(error))
+            return False
 
     def _project_save_suggestion(self):
-        if self._state['projectPath'] and not self._opened_recovery:
+        if self._state['projectPath'] and not self._state['openedRecovery']:
             return self._state['projectPath']
         title = Path(self._state['audioTitle'] or '歌曲制作').stem
+        if self._state['openedRecovery']:
+            title += '-恢复'
         return str(self.runtime / (title + '.bfstudio.json'))
 
     @Slot()
@@ -812,8 +934,9 @@ class StudioController(StudioPlayback):
             return
         try:
             source = Path(path).expanduser().resolve(strict=True)
-            if source.stat().st_size > 16 * 1024 * 1024:
+            if source.stat().st_size > MAX_PROJECT_BYTES:
                 raise ValueError('工程文件过大')
+            project_identity = file_identity(source)
             data = json.loads(source.read_text())
             if not isinstance(data, dict):
                 raise ValueError('工程必须是 JSON 对象')
@@ -845,6 +968,7 @@ class StudioController(StudioPlayback):
             draft = self._validate_draft(data.get('concertDraft'),composition,rows,duration,settings)
             output_format = data.get('outputFormat','mp4')
             if output_format not in ('mp4','mov-alpha'):raise ValueError('工程导出格式无效')
+            check_identity(project_identity)
             try:
                 recovery = self._save_dirty_recovery()
             except (OSError, ValueError, TypeError) as error:
@@ -854,16 +978,18 @@ class StudioController(StudioPlayback):
             self._undo.clear()
             self._redo.clear()
             self._project_id = data['projectId']
-            status = '工程已打开，源文件身份已核验'
+            self._state['openedRecovery'] = data.get('isRecovery') is True
+            status = '已恢复草稿，保存时请选择新文件名' if self._state['openedRecovery'] else '工程已打开，源文件身份已核验'
+            if self._state['recoveryPath'] == str(source):
+                self._state['recoveryPath'] = ''
             if recovery:
                 self._state['recoveryPath'] = recovery
                 status += '；未保存改动已保存恢复副本：' + recovery
             self._state.update(projectPath=str(source), positionMs=0, status=status,
                                savedVideoPath='', savedVideoUrl='', savedVideoCurrent=False)
             self._saved_content = self._content_key()
-            self._saved_project_identity = file_identity(source)
-            self._opened_recovery = data.get('isRecovery') is True
-            if not self._opened_recovery:
+            self._saved_project_identity = project_identity
+            if not self._state['openedRecovery']:
                 self._recent_projects.remember(source)
                 self._state['recentProjects'] = self._recent_projects.rows()
             self._emit()

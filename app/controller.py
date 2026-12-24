@@ -240,7 +240,7 @@ class Controller(QObject):
         self.scanner = None
         self._planning_library = False
         self._planning_versions = []
-        self._planning_tracks = []
+        self._planning_tracks = {}
         self._planning_failed = []
         self._planning_remaining = 0
         self.settings_path = self.runtime / 'settings.json'
@@ -828,7 +828,8 @@ class Controller(QObject):
 
     def refresh_offline_library(self):
         manager = getattr(self, 'preparation', None)
-        rows = [dict(track) for track in self._offline_rows]
+        checking = set(self.index_pending).union(self._import_paths)
+        rows = [dict(track, checkingAudio=track['path'] in checking) for track in self._offline_rows]
         if manager:
             for offset in range(0, len(rows), 2):
                 pair = {'AB'[i]: dict(track, identityVerified=bool(
@@ -844,6 +845,8 @@ class Controller(QObject):
         offline = bool(manager and getattr(manager, 'offline_only', False))
         duplicates = mark_duplicates(rows)
         self._state['offlineLibrary'] = {
+            # QML keeps the same list delegates through the live playback clock ticks.
+            'revision': self._state.get('offlineLibrary', {}).get('revision', 0) + 1,
             'offlineOnly': offline, 'cacheDirectory': str(self.library.cache_directory),
             'total': len(rows), 'ready': sum(bool(row.get('offlineReady')) for row in rows),
             'missing': sum(row.get('offlineState') == 'missing' for row in rows),
@@ -851,6 +854,7 @@ class Controller(QObject):
             'review': sum(bool(row.get('needsReview')) for row in rows),
             'tracks': rows, 'batch': manager.batch_view() if manager and hasattr(manager, 'batch_view') else {},
             'indexingCount': len(self.index_pending) + len(self._import_paths) + bool(self.scanner),
+            'scanning': bool(self.scanner),
             'planning': self._planning_library, 'duplicates': duplicates}
         Controller.refresh_setlist(self)
 
@@ -1522,7 +1526,9 @@ class Controller(QObject):
     def refresh_setlist(self):
         setlist = getattr(self, 'setlist', None)
         if setlist is not None:
-            self._state['setlist'] = setlist.view(self._offline_rows, self.loaded_versions())
+            view = setlist.view(self._offline_rows, self.loaded_versions())
+            view['revision'] = self._state.get('setlist', {}).get('revision', 0) + 1
+            self._state['setlist'] = view
 
     def track_setlist(self):
         """Mark a set-list song played once its lyrics are on the guest screen."""
@@ -1547,7 +1553,7 @@ class Controller(QObject):
             result = getattr(self.setlist, operation)(*arguments)
             self.refresh_setlist()
             self.stateChanged.emit()
-            return result
+            return True if result is None else result
         except (OSError, ValueError, TypeError) as exc:
             self.notice('歌单未保存：' + str(exc))
 
@@ -1580,8 +1586,8 @@ class Controller(QObject):
 
     @Slot(bool)
     def clearSetlist(self, played_only):
-        self.setlist_action('clear', played_only)
-        self.notice('已清掉放过的歌' if played_only else '歌单已清空')
+        if self.setlist_action('clear', played_only):
+            self.notice('已清掉放过的歌' if played_only else '歌单已清空')
 
     @Slot(str)
     def loadSetlistNext(self, key):
@@ -1741,24 +1747,36 @@ class Controller(QObject):
 
     @Slot()
     def planLibraryBatch(self):
+        self._plan_library_rows(self._offline_rows)
+
+    @Slot('QVariantList')
+    def planLibrarySelection(self, versions):
+        """Use the exact versions selected by the DJ, in display order."""
+        available = {row['versionId']: row for row in self._offline_rows}
+        if not versions or any(not isinstance(v, str) or v not in available for v in versions):
+            self.notice('所选歌曲在曲库里找不到，请重新导入或调整范围后再生成计划')
+            return
+        self._plan_library_rows([available[v] for v in dict.fromkeys(versions)])
+
+    def _plan_library_rows(self, rows):
         if self._planning_library:
             self.notice('正在核验批次歌曲，完成后会生成计划')
             return
         if self._import_paths or self.index_pending or self.scanner:
             self.notice('请等待曲库导入与核验完成，再审阅批量计划')
             return
-        rows = [dict(row) for row in self._offline_rows]
         if not rows:
             self.notice('先导入需要提前准备的音频文件或文件夹')
             return
         self._planning_library = True
-        self._planning_tracks, self._planning_failed = [], []
+        self._planning_versions = [row['versionId'] for row in rows]
+        self._planning_tracks, self._planning_failed = {}, []
         self._planning_remaining = len(rows)
         def completed(current, expected):
             if current['versionId'] != expected:
                 self._planning_failed.append('歌曲文件已变化，请重新审阅当前曲库')
             else:
-                self._planning_tracks.append(dict(current, identityVerified=True))
+                self._planning_tracks[expected] = dict(current, identityVerified=True)
             self._finish_library_identity()
         def failed(message):
             self._planning_failed.append(message)
@@ -1784,7 +1802,7 @@ class Controller(QObject):
         if self._planning_failed:
             self.notice(f'有 {len(self._planning_failed)} 首文件核验未通过；补齐或重新审阅曲库后再生成批量计划')
         else:
-            self.preparation_action('plan_batch', self._planning_tracks)
+            self.preparation_action('plan_batch', [self._planning_tracks[v] for v in self._planning_versions])
         self.refresh_offline_library()
         self.stateChanged.emit()
 
@@ -1801,16 +1819,7 @@ class Controller(QObject):
 
     @Slot(str)
     def planLibraryTrack(self, version):
-        try:
-            track = self.library_track(version, require_verified=False)
-            if track['identityVerified']:
-                self.preparation_action('plan_batch', [track])
-            else:
-                self.index_audio(track['path'], lambda current:
-                    self.preparation_action('plan_batch', [dict(current, identityVerified=True)])
-                    if current['versionId'] == version else self.notice('文件版本已变化，请为新曲目重新准备'))
-        except (OSError, ValueError) as exc:
-            self.notice(str(exc))
+        self.planLibrarySelection([version])
 
     @Slot(str)
     def queryLibraryTrack(self, version):

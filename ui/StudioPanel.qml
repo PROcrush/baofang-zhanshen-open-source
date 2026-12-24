@@ -34,10 +34,14 @@ Item {
     property string editorSourcePath: ""
     property string observedResultUrl: ""
     property bool showRendered: false
-    property real timelineFraction: hasAudio ? .32 : .48
+    property real timelineFraction: .32
     property Item commandHost
     property bool advancedEditing: true
-    readonly property bool hasLyricDraft: advancedEditing && segments.length>0 && lyricsEdit.text!==String(selectedLine.text || "")
+    readonly property bool hasLyricDraft: advancedEditing
+        ? segments.length>0 && lyricsEdit.text!==String(selectedLine.text || "")
+        : simpleWorkspace.hasLyricDraft
+    readonly property string saveStatus: studioState.dirty || hasLyricDraft ? "未保存"
+        : studioState.openedRecovery ? "本机草稿" : studioState.projectPath ? "已保存" : "新工程"
     property string guidedAudioPath: ""
     property int previousSegmentCount: 0
     readonly property var renderedPlayer: mediaLoader.item ? mediaLoader.item.player : null
@@ -79,10 +83,15 @@ Item {
         editorCommittedText = committed;
         editorSourcePath = source;
     }
-    function selectLine(index, seekToLine) {
+    function selectLine(index) {
+        if (!commitPendingLyrics()) return;
         selectedSegment = Math.max(0, Math.min(Number(index), Math.max(0, segments.length-1)));
         selectedObject = "lyrics"; if(inspectorPage===2) inspectorPage=0;
-        if (seekToLine && editable && segments.length) studioModel.seek(Number((segments[selectedSegment] || {}).startMs || 0));
+        if (editable && segments.length) {
+            var position = Number((segments[selectedSegment] || {}).startMs || 0);
+            if (showRendered && renderedPlayer) renderedPlayer.position = position;
+            studioModel.seek(position);
+        }
     }
     function selectObject(kind) {
         selectedObject = kind;
@@ -96,7 +105,7 @@ Item {
         var rows=kind==="clip" ? current.clips || [] : kind==="text" ? current.texts || [] : current.audioClips || [];
         if(rows.length) selectedItemId=rows[rows.length-1].id;
     }
-    function navigateLine(delta) { if (segments.length) selectLine(selectedSegment+delta, true); }
+    function navigateLine(delta) { if (segments.length) selectLine(selectedSegment+delta); }
     onSelectedSegmentChanged: {
         var bounded = Math.max(0, Math.min(selectedSegment, Math.max(0, segments.length-1)));
         if (bounded !== selectedSegment) selectedSegment = bounded;
@@ -138,13 +147,14 @@ Item {
         if (studioModel) studioModel.pausePreview();
         if (!showRendered && renderedPlayer) renderedPlayer.pause();
     }
+    StudioCloseDialog { owner: panel.Window.window; editor: panel }
     Component.onCompleted: syncEditor(true)
     Connections { target: panel.studioModel; function onStateChanged() { Qt.callLater(function() { panel.syncEditor(false); }); } }
     Shortcut { sequences: [StandardKey.Save]; enabled: panel.visible && panel.editable && !!panel.studioState.audioPath; onActivated: panel.saveProgress(false) }
     Shortcut { sequences: [StandardKey.SaveAs]; enabled: panel.visible && panel.editable && panel.hasAudio; onActivated: panel.saveProgress(true) }
     Shortcut { sequences: [StandardKey.Open]; enabled: panel.visible && panel.editable; onActivated: if(panel.commitPendingLyrics()) panel.studioModel.openProject() }
-    Shortcut { sequences: [StandardKey.Undo]; enabled: panel.visible && panel.editable && !!panel.studioState.canUndo && (!panel.Window.window || !panel.Window.window.activeFocusItem || typeof panel.Window.window.activeFocusItem.cursorPosition === "undefined"); onActivated: panel.studioModel.undo() }
-    Shortcut { sequences: [StandardKey.Redo]; enabled: panel.visible && panel.editable && !!panel.studioState.canRedo && (!panel.Window.window || !panel.Window.window.activeFocusItem || typeof panel.Window.window.activeFocusItem.cursorPosition === "undefined"); onActivated: panel.studioModel.redo() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: panel.visible && panel.editable && !!panel.studioState.canUndo && (!panel.Window.window || !panel.Window.window.activeFocusItem || typeof panel.Window.window.activeFocusItem.cursorPosition === "undefined"); onActivated: if(panel.commitPendingLyrics()) panel.studioModel.undo() }
+    Shortcut { sequences: [StandardKey.Redo]; enabled: panel.visible && panel.editable && !!panel.studioState.canRedo && (!panel.Window.window || !panel.Window.window.activeFocusItem || typeof panel.Window.window.activeFocusItem.cursorPosition === "undefined"); onActivated: if(panel.commitPendingLyrics()) panel.studioModel.redo() }
     Shortcut {
         sequence: "Space"
         enabled: panel.visible && panel.advancedEditing && panel.editable && panel.hasAudio && (!panel.Window.window || !panel.Window.window.activeFocusItem || typeof panel.Window.window.activeFocusItem.cursorPosition === "undefined")
@@ -174,6 +184,7 @@ Item {
     StudioMenu {
         id: projectMenu
         MenuItem { text: "打开工程…"; enabled: panel.editable; onTriggered: if(panel.commitPendingLyrics()) panel.studioModel.openProject() }
+        MenuItem { objectName: "studioOpenDraft"; text: "恢复本机草稿…"; enabled: panel.editable && !!panel.studioState.hasDrafts; onTriggered: if(panel.commitPendingLyrics()) panel.studioModel.openDraft() }
         MenuItem { text: "打开示例工程"; enabled: panel.editable; onTriggered: if(panel.commitPendingLyrics()) panel.studioModel.openExampleProject() }
         MenuItem { text: "保存工程"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: panel.saveProgress(false) }
         MenuItem { text: "工程另存为…"; enabled: panel.editable && panel.hasAudio; onTriggered: panel.saveProgress(true) }
@@ -193,8 +204,8 @@ Item {
     StudioMenu {
         id: importMenu
         MenuItem { text: "歌曲音频…"; enabled: panel.editable; onTriggered: if(panel.commitPendingLyrics()) { panel.selectedObject = "audio"; panel.libraryPage = 0; panel.studioModel.chooseAudio(); } }
-        MenuItem { text: "歌词字幕…"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: { panel.selectedObject = "lyrics"; panel.libraryPage = 1; panel.studioModel.chooseSubtitles(); } }
-        MenuItem { text: "云端识别歌词…"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered:panel.apiRequested("speech") }
+        MenuItem { text: "歌词字幕…"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: if(panel.commitPendingLyrics()) { panel.selectedObject = "lyrics"; panel.libraryPage = 1; panel.studioModel.chooseSubtitles(); } }
+        MenuItem { text: "云端识别歌词…"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: if(panel.commitPendingLyrics()) panel.apiRequested("speech") }
         MenuItem { text: "工程素材…"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: { panel.libraryPage=0; panel.studioModel.chooseMaterial(); } }
         MenuItem { text: "独立文字"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: { panel.studioModel.addText(); panel.selectNewest("text"); } }
         MenuItem { text: "背景图片 / 视频…"; enabled: panel.editable && !!panel.studioState.audioPath; onTriggered: { panel.selectedObject = "background"; panel.libraryPage = 0; panel.studioModel.chooseBackground(); } }
@@ -212,7 +223,7 @@ Item {
         studioModel: panel.studioModel
         onAdvancedRequested: { panel.studioModel.pausePreview(); panel.advancedEditing=true; }
         onLiveRequested: panel.liveRequested()
-        onApiRequested: function(kind) { panel.apiRequested(kind); }
+        onApiRequested: function(kind) { if(panel.commitPendingLyrics()) panel.apiRequested(kind); }
     }
     RowLayout {
         parent: panel.commandHost || localCommandHost
@@ -224,7 +235,7 @@ Item {
         StudioButton { text: "素材工具"; iconName: "tools"; iconOnly: true; enabled: panel.editable; onClicked: panel.toolsRequested() }
         StudioButton { objectName: panel.hasAudio ? "studioReturnSimple" : "studioEmptyReturnSimple"; text: "简洁制作"; enabled: panel.editable; onClicked: if(panel.commitPendingLyrics()) panel.advancedEditing=false }
         Item { Layout.fillWidth: true }
-        Text { objectName: "studioSaveStatus"; visible: !panel.compact; text: panel.studioState.dirty || panel.hasLyricDraft ? "未保存" : panel.studioState.projectPath ? "已保存" : "新工程"; color: Theme.muted; font.pixelSize: 10 }
+        Text { objectName: "studioSaveStatus"; visible: !panel.compact; text: panel.saveStatus; color: panel.hasLyricDraft || panel.studioState.dirty ? Theme.amber : Theme.muted; font.pixelSize: 10 }
         StudioButton { objectName: "studioOutputSettings"; text: "导出视频"; iconName: "export"; tone: "primary"; enabled: panel.canRender; onClicked: if(panel.commitPendingLyrics()) panel.selectObject("export") }
     }
     ColumnLayout {
@@ -248,7 +259,7 @@ Item {
             Text { visible: !!panel.studioState.busy && Number(panel.studioState.progress || 0)>0; text: Math.round(Number(panel.studioState.progress || 0)*100)+"%"; color: Theme.accent; font.family: Theme.numberFont; font.pixelSize: 10 }
             StudioButton { visible: !!panel.studioState.busy; text: "取消任务"; implicitHeight: 26; onClicked: panel.studioModel.cancelJob() }
             StudioButton { visible: !!panel.studioState.recoveryPath; text: "恢复未保存工程"; implicitHeight: 26; enabled: panel.editable; onClicked: if(panel.commitPendingLyrics()) panel.studioModel.openProject(panel.studioState.recoveryPath) }
-            Text { text: panel.studioState.dirty ? "未保存" : panel.studioState.projectPath ? "已保存" : "新工程"; color: panel.studioState.dirty ? Theme.amber : Theme.muted; font.pixelSize: 10 }
+            Text { visible: panel.compact; text: panel.saveStatus; color: panel.hasLyricDraft || panel.studioState.dirty ? Theme.amber : Theme.muted; font.pixelSize: 10 }
         }
         Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 310
@@ -262,10 +273,10 @@ Item {
                     studioModel: panel.studioModel; stateData: panel.studioState; commitEdits: panel.commitPendingLyrics
                     selectedPage: panel.libraryPage; selectedSegment: panel.selectedSegment; selectedObject: panel.selectedObject
                     selectedSourceId: panel.selectedSourceId; selectedConcertRow: panel.selectedConcertRow
-                    onCloudRecognitionRequested: panel.apiRequested("speech")
+                    onCloudRecognitionRequested: if(panel.commitPendingLyrics()) panel.apiRequested("speech")
                     onPageSelected: function(index) { panel.libraryPage=index; if(index===2) panel.selectObject("concert"); }
                     onObjectSelected: function(kind) { if(kind==="clip" || kind==="text") panel.selectNewest(kind); else panel.selectObject(kind); }
-                    onLineSelected: function(index) { panel.selectLine(index,true); }
+                    onLineSelected: function(index) { panel.selectLine(index); }
                     onSourceSelected: function(id) { panel.selectedSourceId=id; panel.selectedObject="source"; }
                     onConcertSelected: function(index) { panel.selectedConcertRow=index; panel.selectObject("concert"); panel.showRendered=false; if(panel.editable) panel.studioModel.seek(Number((panel.studioState.concertRows || [])[index].startMs || 0)); }
                 }
@@ -278,7 +289,7 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 4
                             Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "播放器"; color: Theme.text; font.pixelSize: 12; font.weight: Font.Medium }
-                            StudioButton { objectName:"studioEffectsButton"; visible: panel.hasAudio; text:"字幕特效"; iconName:"style"; implicitHeight:28; enabled:panel.segments.length>0; hint:panel.segments.length ? "选择字幕样式和文字动画" : "添加歌词后选择字幕特效"; onClicked: { panel.selectedObject="lyrics"; panel.inspectorPage=2; panel.showRendered=false; templateInspector.openEffects(); } }
+                            StudioButton { objectName:"studioEffectsButton"; visible: panel.hasAudio; text:"字幕特效"; iconName:"style"; implicitHeight:28; enabled:panel.segments.length>0; hint:panel.segments.length ? "选择字幕样式和文字动画" : "添加歌词后选择字幕特效"; onClicked: if(panel.commitPendingLyrics()) { panel.selectedObject="lyrics"; panel.inspectorPage=2; panel.showRendered=false; templateInspector.openEffects(); } }
                             StudioButton { objectName: "studioPreviewBackground"; text: "添加背景"; iconName: "background"; implicitHeight: 28; enabled: panel.editable && !!panel.studioState.audioPath; visible: !!panel.studioState.audioPath; onClicked: panel.studioModel.chooseBackground() }
                             StudioButton { text: "编辑"; visible: panel.hasAudio; padding: 8; implicitHeight: 26; implicitWidth: 47; selected: !panel.showRendered; onClicked: panel.showRendered = false }
                             StudioButton { text: "成片"; visible: panel.hasAudio; padding: 8; implicitHeight: 26; implicitWidth: 47; selected: panel.showRendered; enabled: !!panel.studioState.resultUrl; onClicked: panel.showRendered = true }
@@ -289,12 +300,12 @@ Item {
                                 id: canvas
                                 anchors.centerIn: parent
                                 width: Math.min(parent.width, parent.height * 16 / 9); height: width * 9 / 16
-                                radius: 3; color: "black"; clip: true
+                                radius: 8; color: "black"; clip: true
                                 Image {
                                     id: editorFrame
                                     objectName: "studioLiveFrame"
                                     anchors.fill: parent
-                                    visible: panel.advancedEditing && !panel.showRendered && panel.hasFrameProvider && !!panel.studioState.audioPath && (panel.segments.length>0 || (panel.composition.clips || []).length>0 || (panel.composition.texts || []).length>0)
+                                    visible: panel.advancedEditing && !panel.showRendered && panel.hasFrameProvider && !!panel.studioState.audioPath && (!!panel.studioState.backgroundPath || panel.segments.length>0 || (panel.composition.clips || []).length>0 || (panel.composition.texts || []).length>0)
                                     cache: false
                                     asynchronous: true
                                     retainWhileLoading: true
@@ -339,18 +350,25 @@ Item {
                                         }
                                     }
                                 }
+                                StudioStart {
+                                    anchors.fill: parent
+                                    editor: panel
+                                    visible: panel.advancedEditing && !panel.showRendered && !panel.studioState.backgroundPath
+                                             && !panel.segments.length && !(panel.composition.clips || []).length
+                                             && !(panel.composition.texts || []).length
+                                }
                                 Text { id: playbackError; visible: panel.showRendered && text.length>0; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 10; color: Theme.red; font.pixelSize: 11; wrapMode: Text.Wrap }
                                 Text { text: panel.studioState.playbackError || ""; visible: !panel.showRendered && text.length>0; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 10; color: Theme.red; font.pixelSize: 11; wrapMode: Text.Wrap }
                             }
                         }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 4
-                            StudioButton { text: "上一句"; iconName: "previous"; iconOnly: true; implicitHeight: 29; implicitWidth: 29; visible: !panel.showRendered; enabled: panel.editable && panel.segments.length>0 && panel.selectedSegment>0; onClicked: panel.navigateLine(-1) }
+                            StudioButton { objectName: "studioPreviousLine"; text: "上一句"; iconName: "previous"; iconOnly: true; implicitHeight: 29; implicitWidth: 29; visible: !panel.showRendered; enabled: panel.editable && panel.segments.length>0 && panel.selectedSegment>0; onClicked: panel.navigateLine(-1) }
                             StudioButton { objectName: "studioPlayPreview"; text: panel.studioState.playbackPlaying ? "暂停" : "播放"; iconName: panel.studioState.playbackPlaying ? "pause" : "play"; hint: "实时播放歌曲和画面，空格播放 / 暂停"; implicitHeight: 29; implicitWidth: 82; visible: !panel.showRendered; enabled: panel.editable && panel.hasAudio; onClicked: panel.studioModel.togglePreview() }
                             StudioButton { text: panel.renderedPlaying ? "暂停渲染预览" : "播放渲染预览"; iconName: panel.renderedPlaying ? "pause" : "play"; iconOnly: true; implicitHeight: 29; implicitWidth: 29; visible: panel.showRendered; enabled: !!panel.renderedPlayer; onClicked: panel.renderedPlaying ? panel.renderedPlayer.pause() : panel.renderedPlayer.play() }
                             Text { text: panel.timeLabel(panel.showRendered ? panel.renderedPosition : panel.studioState.positionMs).slice(0,8); color: Theme.text; font.family: Theme.numberFont; font.pixelSize: 11 }
                             Text { text: "/ " + panel.timeLabel(panel.studioState.durationMs).slice(0,8); color: Theme.muted; font.family: Theme.numberFont; font.pixelSize: 10 }
-                            StudioButton { text: "下一句"; iconName: "next"; iconOnly: true; implicitHeight: 29; implicitWidth: 29; visible: !panel.showRendered; enabled: panel.editable && panel.selectedSegment<panel.segments.length-1; onClicked: panel.navigateLine(1) }
+                            StudioButton { objectName: "studioNextLine"; text: "下一句"; iconName: "next"; iconOnly: true; implicitHeight: 29; implicitWidth: 29; visible: !panel.showRendered; enabled: panel.editable && panel.selectedSegment<panel.segments.length-1; onClicked: panel.navigateLine(1) }
                             StudioButton { objectName: "studioPreviewMute"; text: panel.studioState.playbackMuted ? "恢复声音" : "静音"; implicitHeight: 29; implicitWidth: 84; visible: !panel.showRendered; enabled: panel.hasAudio; onClicked: panel.studioModel.togglePreviewMute() }
                             Item { Layout.fillWidth: true }
                             StudioButton { text: panel.showRendered ? "查看成片" : "生成预览"; iconName: "film"; iconOnly: panel.compact; hint: panel.showRendered ? "打开已生成的视频文件" : "生成带声音的实际视频预览"; implicitHeight: 29; implicitWidth: panel.compact ? 29 : 112; enabled: panel.showRendered ? !!panel.studioState.resultPath : panel.canRender; onClicked: { if(panel.commitPendingLyrics()) panel.showRendered ? panel.studioModel.openResult() : panel.studioModel.renderPreview(); } }
@@ -408,7 +426,7 @@ Item {
                                 spacing: 8
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 1
-                                    Repeater { model: ["改词","字体","模板","时码"]; delegate: StudioButton { required property string modelData; required property int index; Layout.fillWidth: true; implicitWidth: 44; implicitHeight: 28; padding: 5; objectName: "studioInspectorTab-"+index; text: modelData; selected: panel.inspectorPage===index; onClicked: panel.inspectorPage=index } }
+                                    Repeater { model: ["改词","字体","模板","时码"]; delegate: StudioButton { required property string modelData; required property int index; Layout.fillWidth: true; implicitWidth: 44; implicitHeight: 28; padding: 5; objectName: "studioInspectorTab-"+index; text: modelData; selected: panel.inspectorPage===index; onClicked: if(panel.commitPendingLyrics()) panel.inspectorPage=index } }
                                 }
                                 RowLayout {
                                     visible: panel.inspectorPage===2
@@ -465,7 +483,7 @@ Item {
                                                 width: ListView.view.width; height: 32; textAlignment: Text.AlignLeft
                                                 text: panel.timeLabel(modelData.startMs).slice(0,5)+"     "+modelData.text
                                                 selected: index===panel.selectedSegment
-                                                onClicked: if(panel.commitPendingLyrics()) panel.selectLine(index,true)
+                                                onClicked: panel.selectLine(index)
                                             }
                                         }
                                         RowLayout { Layout.fillWidth: true; Text { text: "当前句"; color: Theme.secondary; font.pixelSize: 10 } Item { Layout.fillWidth: true } Text { text: panel.timeLabel(panel.selectedLine.startMs).slice(0,8)+" → "+panel.timeLabel(panel.selectedLine.endMs).slice(0,8); color: Theme.muted; font.family: Theme.numberFont; font.pixelSize: 9 } }
@@ -489,12 +507,12 @@ Item {
                                         }
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { Layout.fillWidth: true; text: lyricsEdit.text !== (panel.selectedLine.text || "") ? "修改后点击应用" : panel.selectedLine.timingQuality === "character" ? "逐字时码" : panel.selectedLine.timingQuality === "word" ? "词级时码" : panel.segments.length ? "句级时码" : "等待字幕"; color: lyricsEdit.text !== (panel.selectedLine.text || "") ? Theme.amber : Theme.muted; font.pixelSize: 10 }
+                                            Text { Layout.fillWidth: true; text: lyricsEdit.text !== (panel.selectedLine.text || "") ? "换句时自动应用" : panel.selectedLine.timingQuality === "character" ? "逐字时码" : panel.selectedLine.timingQuality === "word" ? "词级时码" : panel.segments.length ? "句级时码" : "等待字幕"; color: lyricsEdit.text !== (panel.selectedLine.text || "") ? Theme.amber : Theme.muted; font.pixelSize: 10 }
                                             StudioButton { text: "应用修改"; tone: "primary"; implicitHeight: 29; enabled: panel.editable && panel.segments.length>0 && lyricsEdit.text !== (panel.selectedLine.text || ""); onClicked: panel.studioModel.updateSegment(panel.selectedSegment, lyricsEdit.text) }
                                         }
                                         Rectangle { Layout.fillWidth: true; height: 1; color: "#333a45" }
-                                        StudioButton { Layout.fillWidth: true; text: "参考纠错"; iconName: "correct"; implicitHeight: 29; hint: "导入参考文本，校正现有歌词"; enabled: panel.editable && panel.segments.length>0; onClicked: panel.studioModel.chooseReference() }
-                                        StudioButton { objectName:"studioAICorrection"; Layout.fillWidth:true; text:"国内模型文字纠错"; iconName:"correct"; implicitHeight:30; enabled:panel.editable && panel.segments.length>0; onClicked:panel.apiRequested("text") }
+                                        StudioButton { Layout.fillWidth: true; text: "参考纠错"; iconName: "correct"; implicitHeight: 29; hint: "导入参考文本，校正现有歌词"; enabled: panel.editable && panel.segments.length>0; onClicked: if(panel.commitPendingLyrics()) panel.studioModel.chooseReference() }
+                                        StudioButton { objectName:"studioAICorrection"; Layout.fillWidth:true; text:"国内模型文字纠错"; iconName:"correct"; implicitHeight:30; enabled:panel.editable && panel.segments.length>0; onClicked: if(panel.commitPendingLyrics()) panel.apiRequested("text") }
                                     }
 
                                     StudioStyleInspector { studioModel: panel.studioModel; stateData: panel.studioState; page: "font" }
@@ -511,7 +529,7 @@ Item {
                                     StudioButton { Layout.fillWidth: true; text: panel.studioState.audioPath ? "制作下一首" : "导入歌曲"; iconName: "audio"; enabled: panel.editable; onClicked: if(panel.commitPendingLyrics()) panel.studioModel.chooseAudio() }
                                     StudioButton { objectName: "studioAnalyzeFromInspector"; Layout.fillWidth: true; text: "分析波形与节拍"; enabled: panel.editable && !!panel.studioState.audioPath; onClicked: panel.studioModel.analyzeAudio() }
                                     Text { Layout.fillWidth: true; text: panel.studioState.analysisStatus || "分析后，波形与节拍会显示在时间轴。"; color: Theme.muted; font.pixelSize: 10; wrapMode: Text.Wrap; lineHeight: 1.4 }
-                                    StudioButton { Layout.fillWidth: true; text: "云端识别歌词"; enabled: panel.editable && !!panel.studioState.audioPath; onClicked: panel.apiRequested("speech") }
+                                    StudioButton { Layout.fillWidth: true; text: "云端识别歌词"; enabled: panel.editable && !!panel.studioState.audioPath; onClicked: if(panel.commitPendingLyrics()) panel.apiRequested("speech") }
                                     Text { Layout.fillWidth: true; text: "主歌曲保持原始时钟，附加音轨在各自轨道设置增益。"; color: Theme.muted; font.pixelSize: 10; wrapMode: Text.Wrap; lineHeight: 1.4 }
                                 }
                             }
@@ -558,8 +576,8 @@ Item {
         }
         StudioTimeline {
             Layout.fillWidth: true; Layout.preferredHeight: Math.max(152, Math.min(panel.height-340, panel.height*panel.timelineFraction))
-            onUndoRequested: panel.studioModel.undo()
-            onRedoRequested: panel.studioModel.redo()
+            onUndoRequested: if(panel.commitPendingLyrics()) panel.studioModel.undo()
+            onRedoRequested: if(panel.commitPendingLyrics()) panel.studioModel.redo()
             stateData: panel.showRendered && panel.renderedPlayer ? Object.assign({}, panel.studioState, {positionMs: panel.renderedPosition}) : panel.studioState
             selectedSegment: panel.selectedSegment
             selectedObject: panel.selectedObject
@@ -575,7 +593,7 @@ Item {
                     panel.studioModel.seek(position);
                 }
             }
-            onSegmentSelected: function(index) { panel.selectLine(index, false); }
+            onSegmentSelected: function(index) { panel.selectLine(index); }
             onObjectSelected: function(kind) { panel.selectObject(kind); }
         }
     }

@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 os.environ.setdefault('QT_QUICK_BACKEND', 'software')
@@ -54,7 +55,35 @@ def main():
                 assert node is not None and node.isVisible() and node.isEnabled(), name+' is not reachable'
                 click(window,node)
 
+            # The primary control must respect the selected source, including a
+            # cold start in replay. Never launch a real DJ reader from this test.
+            assert controller.state['inputMode'] == 'replay' and not controller.state['playing']
+            with patch.object(controller, 'start_bridge') as launch:
+                press('connectSeratoButton')
+                assert controller.state['inputMode'] == 'replay' and controller.state['playing']
+                assert items['programPreviewFrame'].isVisible()
+                assert not controller.state['outputRequested']
+                press('connectSeratoButton')
+                assert not controller.state['playing']
+                press('bridgeStopButton')
+                assert controller.state['deckA']['positionMs'] == 0
+                press('disconnectButton')
+                QTest.qWait(400)
+                assert controller.state['stale'] and items['connectSeratoButton'].property('text') == '恢复回放'
+                press('connectSeratoButton')
+                assert not controller.state['stale'] and controller.state['inputMode'] == 'replay'
+                launch.assert_not_called()
+                press('liveMonitorToggle')
             press('liveTab-sync')
+            controller.seek(2.25)
+            QTest.qWait(120)
+            press('clearOutputButton')
+            assert not items['liveTapSync'].isEnabled()
+            window.requestActivate()
+            QTest.keyClick(window, Qt.Key.Key_T)
+            QTest.qWait(80)
+            assert not controller.state['lyricOffsets'], 'T changed sync with lyrics hidden'
+            press('clearOutputButton')
             controller.seek(3)
             QTest.qWait(120)
             position = controller.state['deckA']['positionMs']
@@ -68,6 +97,7 @@ def main():
             press('liveOffsetReset')
             assert controller.state['lyricOffsetMs']==0
             press('source-B')
+            assert '手动指定 B 盘' in items['liveRoutingCard'].property('detail')
             press('liveOffsetEarlier')
             assert controller.state['lyricOffsets']=={'demo:B':-100}
             assert 'A 盘' in items['sourcePositionTitle'].property('text'), 'Lyric routing changed replay transport target'
@@ -140,7 +170,6 @@ def main():
             assert output.state['style']['outputMode']=='standard'
             assert named_items(guest)['nextLyricText'].isVisible()
             assert items['liveQuickStandard'].property('selected')
-            from unittest.mock import patch
             with patch.object(controller,'save_settings',side_effect=OSError('simulated write failure')):
                 press('liveQuickDynamic')
             assert items['liveQuickStandard'].property('selected')
@@ -219,7 +248,7 @@ def main():
             finally:
                 reloaded.shutdown()
             assert not warnings, '\n'.join(warnings)
-            report={'passed':True,'warnings':warnings,'scope':['all eight pages support Ctrl+H and preserve manual source; global mouse button on other pages at both window sizes','pending review reaches deck badge, live warning, preparation action and independent renderer','single preset switches to double; failed layout save keeps prior state and retry clears error','real local QProcess reader fixture restarts with a new PID and drops old epoch; no Serato access','per-version sync persists without moving the source clock','real Qt fullscreen on current screen and missing-screen fallback','separate renderer starts and stops','1000x700 and 1440x900 visible controls'],
+            report={'passed':True,'warnings':warnings,'scope':['replay primary action previews, pauses, resets and reconnects without launching another reader or guest output','all eight pages support Ctrl+H and preserve manual source; global mouse button on other pages at both window sizes','pending review reaches deck badge, live warning, preparation action and independent renderer','single preset switches to double; failed layout save keeps prior state and retry clears error','real local QProcess reader fixture restarts with a new PID and drops old epoch; no Serato access','per-version sync persists without moving the source clock','real Qt fullscreen on current screen and missing-screen fallback','separate renderer starts and stops','1000x700 and 1440x900 visible controls'],
                     'realDJValidated':False,'externalTVValidated':False,'cloudRequests':0}
             (evidence/'result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
             print(json.dumps(report,ensure_ascii=False,indent=2))
