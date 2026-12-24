@@ -96,7 +96,13 @@ def main():
     stop = threading.Event()
     for kind in (signal.SIGTERM, signal.SIGINT):
         signal.signal(kind, lambda *_: stop.set())
-    run(stop, lambda frame: print(json.dumps(frame, ensure_ascii=False, allow_nan=False), flush=True))
+    from app.live_activity import LiveActivity
+    activity = LiveActivity('rekordbox 现场播放观测')
+    activity.set_active(True)
+    try:
+        run(stop, lambda frame: print(json.dumps(frame, ensure_ascii=False, allow_nan=False), flush=True))
+    finally:
+        activity.close()
 
 
 if __name__ == '__main__':

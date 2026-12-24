@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QProcess
 
-from app.controller import Controller, FileController, initial_state, project_state
+from app.controller import Controller, FileController, ProgramProjector, initial_state, project_state
 from app.messages import read_program_payload, validate_program_payload
 from app.native import NativeClock
 from app.serato_adapter import adapt_serato_frame, proof_is_current, serato_lyric_index
@@ -142,6 +142,23 @@ class ControllerLifecycleTests(unittest.TestCase):
         self.harness._state['bridgeRunning'] = False
         self.harness.send({'type': 'seek', 'seconds': 10})
         self.assertEqual(self.harness.bridge.writes, [])
+
+    def test_busy_sample_preserves_deadline_but_detach_clears_source(self):
+        h = self.harness
+        h._state.update(mode='serato', inputMode='serato', faderValidUntilNs=NOW+350_000_000,
+                        autoSide='A', readerConnected=True, readerHasTracks=True)
+        h.raw = replay()['decks']
+        h.bridge.queue(dict(type='serato_status', code='producer_busy'))
+        h.read_bridge()
+        self.assertEqual(h.raw['A']['validUntilNs'], NOW+350_000_000)
+        self.assertTrue(h._state['readerConnected'])
+        h.bridge.queue(dict(type='serato_status', code='producer_missing', disconnected=True))
+        h.read_bridge()
+        self.assertEqual(h.raw, {})
+        self.assertFalse(h._state['readerConnected'])
+        self.assertFalse(h._state['readerHasTracks'])
+        self.assertEqual(h._state['faderValidUntilNs'], 0)
+        self.assertIsNone(h._state['autoSide'])
 
     def test_serato_verifies_each_recording_before_reusing_lyrics(self):
         harness = self.harness
@@ -444,9 +461,8 @@ class IndependentRendererTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / 'program.json'
-        self.harness = SimpleNamespace(path=self.path, clock=NativeClock(Path(__file__).resolve().parents[1]),
-                                       _state=initial_state(), payload=None, last_mtime=None,
-                                       stateChanged=FakeSignal())
+        projector = ProgramProjector(Path(__file__).resolve().parents[1], self.path.parent)
+        self.harness = SimpleNamespace(projector=projector, _state=initial_state(), stateChanged=FakeSignal())
         state = initial_state()
         state['activeDeck'] = 'A'
         self.payload = {'state': state, 'raw': replay()['decks'], 'timelines': {'demo:A': timeline()}}
@@ -462,10 +478,10 @@ class IndependentRendererTests(unittest.TestCase):
     def test_renderer_reprojects_unchanged_file_and_expires_without_console(self):
         self.tick(NOW)
         self.assertTrue(self.harness._state['lyric']['visible'])
-        old_mtime = self.harness.last_mtime
+        old_mtime = self.harness.projector.last_mtime
         self.tick(NOW + 200_000_000)
         self.assertEqual(self.harness._state['deckA']['positionMs'], 1450)
-        self.assertEqual(self.harness.last_mtime, old_mtime)
+        self.assertEqual(self.harness.projector.last_mtime, old_mtime)
         self.tick(NOW + 350_000_001)
         self.assertFalse(self.harness._state['lyric']['visible'])
         self.assertTrue(self.harness._state['stale'])

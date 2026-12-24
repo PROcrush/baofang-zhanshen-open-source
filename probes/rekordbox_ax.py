@@ -558,11 +558,15 @@ def main():
         if stream:
             stream.write(encoded + '\n')
             stream.flush()
+    from app.live_activity import LiveActivity
+    activity = LiveActivity('rekordbox 现场只读观测')
+    activity.set_active(not args.once)
     try:
         factory = lambda: RekordboxAXReader(request_access=args.request_access,
                                           application_host=args.application_host)
         run(stop, emit, factory=factory, interval=args.interval, duration=args.duration, once=args.once)
     finally:
+        activity.close()
         if stream:
             stream.close()
 

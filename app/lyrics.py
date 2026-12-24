@@ -76,7 +76,7 @@ def live_lyric_view(timeline, *, hide_english=True, duet=False, cache=None):
     return view
 
 
-def project_lyrics(timeline, position_ms, *, traditional=False, sweep=False):
+def project_lyrics(timeline, position_ms, *, traditional=False, sweep=False, cache=None):
     """Query original-source milliseconds, including no-lyric gaps."""
     hidden = {'text': '', 'nextText': '', 'progress': 0.0, 'quality': 'unavailable', 'visible': False,
               'countdownMs': 0}
@@ -84,8 +84,15 @@ def project_lyrics(timeline, position_ms, *, traditional=False, sweep=False):
         return hidden
     segments = timeline['segments']
     if traditional:
-        rows = traditional_lines([dict(row, characters=row.get('words', []) if timeline['quality'] == 'word' else [])
-                                  for row in segments])
+        # The validated display view is immutable. Never cache the clock,
+        # current row or cursor, which must follow pause, seek and pitch.
+        if cache is not None and cache.get('wrappedSource') is timeline:
+            rows = cache['wrappedRows']
+        else:
+            rows = traditional_lines([dict(row, characters=row.get('words', []) if timeline['quality'] == 'word' else [])
+                                      for row in segments])
+            if cache is not None:
+                cache.update(wrappedSource=timeline, wrappedRows=rows)
         frame = lyric_frame(rows, position_ms, pre_display=True)
         if not frame:
             return hidden

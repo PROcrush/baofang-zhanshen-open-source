@@ -5,8 +5,10 @@ import time
 import unittest
 import wave
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from app.controller import initial_state, project_state
+from app.controller import Controller, ProgramProjector, initial_state, project_state
 from app.native import NativeClock
 from app.serato_adapter import adapt_serato_frame
 from app.storage import inspect_audio
@@ -45,6 +47,79 @@ class LiveProjectionTests(unittest.TestCase):
     def project(self, now=None):
         self.state = project_state(self.state, self.raw, self.timelines, self.clock, now or self.now)
         return self.state
+
+    def publish(self):
+        if not hasattr(self, 'publisher'):
+            self.publisher = SimpleNamespace(raw=self.raw, timelines=self.timelines, runtime=self.path.parent)
+            self.reader = ProgramProjector(Path(__file__).resolve().parents[1], self.path.parent)
+        Controller._write_program(self.publisher, self.project())
+
+    def read_at(self, ms):
+        with patch('app.controller.monotonic_ns', return_value=self.now + ms * 1_000_000):
+            return self.reader.read()['state']
+
+    def test_clock_is_sampled_after_atomic_read_even_for_a_newer_observation(self):
+        from app.messages import read_program_payload
+        self.publish()
+        events = []
+
+        def read(*args, **kwargs):
+            snapshot = read_program_payload(*args, **kwargs)
+            events.append('read')
+            return snapshot
+
+        def now():
+            return self.now if events else self.now - 1
+
+        with patch('app.controller.read_program_payload', read), patch('app.controller.monotonic_ns', now):
+            self.assertTrue(self.reader.read()['state']['lyric']['visible'])
+
+    def test_unchanged_program_projects_unequal_word_times_at_50_hz_and_expires(self):
+        self.state['style'] = traditional_style(DEFAULT_STYLE)
+        self.timeline['segments'][0]['words'][0]['endMs'] = 1300
+        self.timeline['segments'][0]['words'][1]['startMs'] = 1400
+        self.publish()
+        from app.lyrics import traditional_lines
+        with patch('app.lyrics.traditional_lines', wraps=traditional_lines) as wrap:
+            for elapsed in range(0, 350, 20):
+                lyric = self.read_at(elapsed)['lyric']
+                self.assertEqual(lyric['sweepTiming'], 'word')
+                pos = 1250 + elapsed
+                self.assertEqual(lyric['karaoke']['positionMs'], pos)
+                expected = .5 * (min(1, (pos-1000)/300) + max(0, (pos-1400)/600))
+                self.assertAlmostEqual(lyric['progress'], expected)
+            self.assertEqual(wrap.call_count, 1)
+        self.assertFalse(self.read_at(351)['lyric']['visible'])
+
+    def test_projection_relocks_on_pause_seek_speed_offset_and_hide(self):
+        self.state['style'] = traditional_style(DEFAULT_STYLE)
+        self.state['lyricOffsets'] = {self.timeline['versionId']: 100}
+        self.raw['A'].update(playing=True, speed=1.5)
+        self.publish()
+        self.assertAlmostEqual(self.read_at(200)['lyric']['progress'], .45)
+        self.raw['A'].update(playing=False, speed=0, positionMs=1900)
+        self.publish()
+        for ms in (0, 200, 340):
+            self.assertAlmostEqual(self.read_at(ms)['lyric']['progress'], .8)
+        self.raw['A'].update(positionMs=1200)
+        self.publish()
+        self.assertAlmostEqual(self.read_at(300)['lyric']['progress'], .1)
+        self.state.update(selectedSource='none')
+        self.publish()
+        self.assertFalse(self.read_at(300)['lyric']['visible'])
+
+    def test_projection_invalidates_layout_and_clears_on_identity_loss(self):
+        self.state['style'] = traditional_style(DEFAULT_STYLE)
+        self.publish()
+        self.assertEqual(self.read_at(0)['lyric']['text'], '甲乙')
+        updated = copy.deepcopy(self.timeline)
+        updated['segments'][0].update(text='丙乙')
+        updated['segments'][0]['words'][0].update(text='丙')
+        self.timelines[updated['versionId']] = updated
+        self.publish()
+        self.assertEqual(self.read_at(20)['lyric']['text'], '丙乙')
+        self.path.unlink()
+        self.assertFalse(self.read_at(40)['lyric']['visible'])
 
     def test_video_side_and_real_file_bound_lyrics_are_projected(self):
         state = self.project(self.now + 100_000_000)

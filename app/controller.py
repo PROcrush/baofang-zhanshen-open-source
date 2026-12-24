@@ -9,12 +9,13 @@ import uuid
 from collections import ChainMap
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Property, QProcess, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, Property, QProcess, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
 
 from app.lyrics import live_lyric_view, project_lyrics
 from app.lyric_cache import atomic_bytes, lyric_source_label, read_bytes
 from app.clock import monotonic_ns
+from app.live_activity import LiveActivity
 from app.automatic_lyrics import AutomaticLyrics
 from app.messages import (MAX_PROGRAM_BYTES, accept_snapshot, accept_serato_frame, encode_program_json,
                           program_timeline_path, read_program_payload, validate_program_timelines)
@@ -206,10 +207,10 @@ def project_state(state, raw, timelines, clock, now, *, timeline_checks=None):
         traditional = style.get('lineMode') == 'karaoke' and style.get('outputMode') != 'dynamic'
         timeline = timelines.get(deck['versionId'])
         duet = bool(result.get('duetColors')) and timeline is not None
-        view = live_lyric_view(timeline, hide_english=result['hideEnglish'], duet=duet,
-                               cache=timeline_checks.get(effective) if timeline_checks is not None else None)
+        cache = timeline_checks.get(effective) if timeline_checks is not None else None
+        view = live_lyric_view(timeline, hide_english=result['hideEnglish'], duet=duet, cache=cache)
         result['lyric'] = project_lyrics(view, deck['positionMs'] - offset,
-                                       traditional=traditional, sweep=style.get('sweepMode') != 'sentence')
+                                       traditional=traditional, sweep=style.get('sweepMode') != 'sentence', cache=cache)
         result['lyric']['singer'] = singer_at(view, deck['positionMs'] - offset) if duet else None
         if view and timeline['segments'] and not view['segments']:
             result['lyric']['allEnglishHidden'] = True
@@ -253,6 +254,7 @@ class Controller(QObject):
         self.ax_binding_notes = {}
         self.ax_binding_requests = {}
         self.shutting_down = False
+        self._live_activity = LiveActivity('现场播放时钟与字幕发布')
         self._offline_rows = []
         self._import_paths = []
         self._import_scheduled = False
@@ -339,6 +341,7 @@ class Controller(QObject):
             Controller.persist_live_session(self)
         self.refresh_library()
         self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         self.timer.start(33)
         if self.midi.port_name:
@@ -685,9 +688,12 @@ class Controller(QObject):
                     if message.get('type') == ('rekordbox_status' if rekordbox else 'serato_status'):
                         self._state['bridgeStatus'] = str(message.get('detail', '等待播放状态'))[:2000]
                         self._state['readerDiagnostics'] = message.get('diagnostics', {})
-                        if rekordbox:
+                        # A busy Serato sample does not renew or invalidate
+                        # the previous observation. A lost producer does.
+                        if rekordbox or message.get('disconnected') is True:
                             self.raw = {}
-                            self._state.update(videoFader=-1.0, faderValidUntilNs=0, autoSide=None, readerConnected=False)
+                            self._state.update(videoFader=-1.0, faderValidUntilNs=0, autoSide=None,
+                                               readerConnected=False, readerHasTracks=False)
                         continue
                     accept = accept_rekordbox_frame if rekordbox else accept_serato_frame
                     if not accept(self._state.get('bridgeEpoch'), self._state.get('bridgeSequence', 0), message):
@@ -754,17 +760,16 @@ class Controller(QObject):
                 self.notice('接入消息格式错误；已拒绝此消息')
 
     def tick(self):
+        activity = getattr(self, '_live_activity', None)
+        if activity is not None:
+            live = self._state['mode'] in ('serato', 'rekordbox', 'rekordbox_ax') and self._state.get('bridgeRunning')
+            activity.set_active(not self.shutting_down and bool(live or self.output or self._state.get('outputRequested')))
         if self._state['mode'] == 'rekordbox_ax':
             self.refresh_ax_view()
         self._state = project_state(self._state, self.raw, self.timelines, self.clock, monotonic_ns(),
                                     timeline_checks=vars(self).setdefault('_timeline_checks', {}))
-        Controller.track_setlist(self)
-        Controller.live_inputs(self)
-        self.refresh_preparation()
-        if self.output or self._state.get('outputRequested'):
-            self.refresh_output()
-        if self.output:
-            self.refresh_overlay_status()
+        # Publish the new native-clock observation before housekeeping that
+        # can involve the filesystem, MIDI, or another application's window.
         previous_error = getattr(self, '_program_error', '')
         try:
             Controller._write_program(self, self._state)
@@ -776,6 +781,13 @@ class Controller(QObject):
             self._program_error = ''
             if previous_error and self._state.get('notice') == previous_error:
                 self._state['notice'] = ''
+        Controller.track_setlist(self)
+        Controller.live_inputs(self)
+        self.refresh_preparation()
+        if self.output or self._state.get('outputRequested'):
+            self.refresh_output()
+        if self.output:
+            self.refresh_overlay_status()
         self.stateChanged.emit()
 
     def _write_program(self, state, persist=None):
@@ -2791,6 +2803,7 @@ class Controller(QObject):
 
     def shutdown(self):
         self.shutting_down = True
+        self._live_activity.close()
         self.automatic_lyrics.shutdown()
         self.timer.stop()
         self.inbox.stop()
@@ -2807,6 +2820,34 @@ class Controller(QObject):
         self.library.close()
 
 
+class ProgramProjector:
+    """One validated program clock for the guest screen and transparent outputs."""
+
+    def __init__(self, root, runtime):
+        self.path = Path(runtime) / 'program.json'
+        self.clock = NativeClock(root)
+        self.last_mtime = None
+        self.payload = None
+        self.timeline_cache = {}
+        self.timeline_checks = {}
+
+    def read(self):
+        stat = self.path.stat()
+        modified = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        if modified != self.last_mtime:
+            # Never fall back to an earlier track on an invalid replacement.
+            self.payload = None
+            self.last_mtime = None
+            self.payload = read_program_payload(self.path, self.timeline_cache, strict_timelines=False)
+            self.last_mtime = modified
+        # Sample *after* the read. A frame written during I/O could otherwise
+        # look like a future observation and cause a single transparent frame.
+        payload = self.payload
+        state = project_state(payload['state'], payload['raw'], payload['timelines'], self.clock,
+                              monotonic_ns(), timeline_checks=self.timeline_checks)
+        return {'state': state, 'raw': payload['raw']}
+
+
 class FileController(QObject):
     stateChanged = Signal()
 
@@ -2814,44 +2855,34 @@ class FileController(QObject):
         super().__init__()
         from app.lyric_paint import register_lyric_types
         register_lyric_types()
-        self.path = Path(runtime) / 'program.json'
-        self.clock = NativeClock(root)
+        self.projector = ProgramProjector(root, runtime)
         self._state = initial_state()
-        self.payload = None
-        self.last_mtime = None
-        self.timeline_cache = {}
         self.output_window = None
         self.placement_signature = None
+        self._live_activity = LiveActivity('独立客屏逐字字幕')
+        self._live_activity.set_active(True)
         self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
-        self.timer.start(33)
+        self.timer.start(20)
         self.tick()
+
+    def shutdown(self):
+        self.timer.stop()
+        self._live_activity.close()
 
     @Property('QVariantMap', notify=stateChanged)
     def state(self):
         return self._state
 
     def tick(self):
-        now = monotonic_ns()
         try:
-            stat = self.path.stat()
-            modified = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
-            if modified != self.last_mtime:
-                self.last_mtime = modified
-                self.payload = None
-                if not hasattr(self, 'timeline_cache'):
-                    self.timeline_cache = {}
-                self.payload = read_program_payload(self.path, self.timeline_cache, strict_timelines=False)
-            if self.payload:
-                self._state = project_state(self.payload['state'], self.payload['raw'], self.payload['timelines'], self.clock, now,
-                                            timeline_checks=vars(self).setdefault('_timeline_checks', {}))
-                self._state['logoImageUrl'] = logo_url(self.path.parent, self._state.get('screenLayers', default_layers()))
-            else:
-                expire_screen_content(self._state, now)
+            self._state = self.projector.read()['state']
+            self._state['logoImageUrl'] = logo_url(self.projector.path.parent, self._state.get('screenLayers', default_layers()))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             self._state['lyric'] = project_lyrics(None, 0)
             self._state['stale'] = True
-            expire_screen_content(self._state, now)
+            expire_screen_content(self._state, monotonic_ns())
         window = getattr(self, 'output_window', None)
         if window is not None:
             from PySide6.QtGui import QGuiApplication

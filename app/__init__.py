@@ -1,4 +1,4 @@
 """包房战神 · 字幕制作与现场联动。"""
 
-__version__ = '0.14.1'
-BUILD_NUMBER = '141'
+__version__ = '0.14.2'
+BUILD_NUMBER = '142'

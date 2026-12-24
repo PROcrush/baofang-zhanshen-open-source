@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "f42b6cc9357ce31bba27178f351d80c3e1ad6366",
+  "sourceRevision": "42855bc37a4429f3b29b1c0badcb9b38aee6e69c",
   "files": [
     {
       "path": ".gitignore",
@@ -36,7 +36,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "76eafe5883ef15ddd59b326eaa8a016cb90845d1338a6d4d2993a32517e7dc26"
+      "sha256": "1a25821c2b49ff9a589be55a83248b15e6d33283f5fcb3733a81802347683204"
     },
     {
       "path": "SECURITY.md",
@@ -48,7 +48,7 @@
     },
     {
       "path": "app/__init__.py",
-      "sha256": "d942095d0b7a140e592f1ca050da98b7279ed895f918a9d8f6bc54c5e07919ec"
+      "sha256": "d7493ff911655bd12d00b67e75201915ab056411d9c2d90f6a6a1a683fa79206"
     },
     {
       "path": "app/ai_settings.py",
@@ -68,7 +68,7 @@
     },
     {
       "path": "app/controller.py",
-      "sha256": "0a0e08055c3be0bf2a81a465fc1c67cfbc176b4c522d3c7c81b3ef870bf4b16c"
+      "sha256": "bf26932e2c8d9a9fa557d40c49c3c685998700ae404848f1c3855bba6557f78b"
     },
     {
       "path": "app/credentials.py",
@@ -89,6 +89,10 @@
     {
       "path": "app/karaoke.py",
       "sha256": "9af957c1937d676f8ddde9f63cbeab43135cdf19539192e5a6935aafc06f5025"
+    },
+    {
+      "path": "app/live_activity.py",
+      "sha256": "db9b5c8903d3f10d3e6f53535201567d49a5f33aa24a0acc96861be5d4f6656b"
     },
     {
       "path": "app/live_effects.py",
@@ -116,11 +120,11 @@
     },
     {
       "path": "app/lyrics.py",
-      "sha256": "8103d7ec1c7764cc481a938c80b1fe14eff97aeff4077f41e704d170cfe9e758"
+      "sha256": "8bebad773b00ffd02495eaf372b4c2a0fdbb29d0299faba68a3da5010ba5061b"
     },
     {
       "path": "app/main.py",
-      "sha256": "47f4b93290a0aa34ba7631851c2d5c991b2d8f99356971a2997a2de2fec62579"
+      "sha256": "4f4b232b35e985d2ed7940f5a0c5dbb9ace3193e017dc80f4f5e4c8423a63b1c"
     },
     {
       "path": "app/messages.py",
@@ -272,11 +276,11 @@
     },
     {
       "path": "docs/macOS使用手册.md",
-      "sha256": "fb82d40b7cd44e9a9b5a5d534ab82c74e7e5b5d6df7244645d3657549ca9ff81"
+      "sha256": "91b98eeaca8331970692d196e503727331a7a53cfd0e78eb39c21e194a4885aa"
     },
     {
       "path": "docs/macOS构建说明.md",
-      "sha256": "aa506c4ca744a7be6fb0ccb4a2288ce060d0a2166a2c070ad542d2b4bb88a24a"
+      "sha256": "91587f9b2ed4c3004ff46b91e84664ff73f30c298452d1c09bf3ebcc3444a2c4"
     },
     {
       "path": "docs/open-source/AGENTS.md",
@@ -288,7 +292,7 @@
     },
     {
       "path": "docs/open-source/README.md",
-      "sha256": "71074277e11801cfe0bc41a5ed605c002f5698159658266c01ee91cadc3276e4"
+      "sha256": "d2032e0643b1ad81b45d8a27406de33ca128f0f3ff20ca3a3a6a35efe1605387"
     },
     {
       "path": "docs/主程序重开现场状态恢复-20261103.md",
@@ -412,11 +416,11 @@
     },
     {
       "path": "probes/rekordbox_ax.py",
-      "sha256": "e1140e18406adb6fbb3d3ad8527f398deb9025dff96e18624b0c32b5e9ee9cee"
+      "sha256": "886bbabda6e8f5dfd7e5ffa07f5a65d62eaf486ef94be0353e4b3b679e93c3ee"
     },
     {
       "path": "probes/rekordbox_live.py",
-      "sha256": "105a23ca93ae30875b7ec0ecf70b5e26e9f181e8002d9fc51f7e6babfe1a43ca"
+      "sha256": "8fd487150ffde6cd00fb62f2cbfcadb63a3b28d1b06e3fd08f9e7988c03d64d1"
     },
     {
       "path": "probes/rekordbox_mixer.py",
@@ -440,7 +444,7 @@
     },
     {
       "path": "probes/serato_reader.py",
-      "sha256": "a8082eb4ad3782283115b73a88c374c73bb6e328c8b5d09f332c6d4232110cb6"
+      "sha256": "d519cdc8ec5b3ebd55dc868acf0887b1e05f7c2879633018b017127456b31b3b"
     },
     {
       "path": "protocol/serato-readonly.md",
@@ -548,7 +552,7 @@
     },
     {
       "path": "tests/test_controller_modes.py",
-      "sha256": "490e658a52906a3efd13a8480560166f74b43e774cf80b83975428cd1e2dab43"
+      "sha256": "d2f83c39785e7ab97906be60e8d3d48fd0721b1c75fddb1fa43eef6b218e6fd9"
     },
     {
       "path": "tests/test_correction.py",
@@ -565,6 +569,10 @@
     {
       "path": "tests/test_index_guard.py",
       "sha256": "d2152bae898913a7e78ec296aed803f2b43a70116d10b5158f84c7fb8e00fc11"
+    },
+    {
+      "path": "tests/test_live_activity.py",
+      "sha256": "0ac13870d068ca59f5cfdd8ca37d2b0f08ef126f0aa1ff03b12505c85fd67b4a"
     },
     {
       "path": "tests/test_live_controls.py",
@@ -592,7 +600,7 @@
     },
     {
       "path": "tests/test_live_projection.py",
-      "sha256": "88e56442f127debd1163bd1d245cd383873ec50efbaf9b6a0ce5579aea380583"
+      "sha256": "7fdff3790203e58f5136fa0efd7a458efdb283bfe6b23e9f0f5e2624f53ff5e5"
     },
     {
       "path": "tests/test_live_restart.py",
@@ -672,7 +680,7 @@
     },
     {
       "path": "tests/test_rekordbox_ax_controller.py",
-      "sha256": "9702889dbc03476bb6fd25f6bd4b90dd86897f09376d7acd2ea3be19c54b2330"
+      "sha256": "775ef6e5a5d2fe86f7795b9caed24864710596e464d5e371e3b2016d2f1fb10f"
     },
     {
       "path": "tests/test_rekordbox_ax_stability.py",

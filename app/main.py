@@ -48,6 +48,8 @@ def main():
     input_mode = ('rekordbox_ax' if args.rekordbox_ax else 'rekordbox' if args.rekordbox
                   else 'serato' if args.serato else None)
     controller = FileController(root, runtime) if args.renderer else Controller(root, runtime, input_mode=input_mode)
+    if args.renderer:
+        application.aboutToQuit.connect(controller.shutdown)
     engine.rootContext().setContextProperty('controller', controller)
     studio_controller = None
     toolbox_controller = None

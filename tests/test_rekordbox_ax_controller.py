@@ -11,7 +11,7 @@ import wave
 
 from PySide6.QtCore import QCoreApplication
 
-from app.controller import Controller, FileController, initial_state
+from app.controller import Controller, FileController, ProgramProjector, initial_state
 from app.messages import validate_program_payload
 from app.native import NativeClock
 from app.storage import Library, inspect_audio
@@ -89,9 +89,9 @@ class RekordboxAXControllerTests(unittest.TestCase):
         return pending
 
     def renderer(self):
-        return SimpleNamespace(path=self.runtime / 'program.json', clock=self.h.clock,
-                               _state=initial_state(), payload=None, last_mtime=None,
-                               stateChanged=FakeSignal())
+        projector = ProgramProjector(Path(__file__).resolve().parents[1], self.runtime)
+        projector.clock = self.h.clock
+        return SimpleNamespace(projector=projector, _state=initial_state(), stateChanged=FakeSignal())
 
     def test_ax_mode_replaces_auto_with_manual_a_and_rejects_auto_requests(self):
         self.assertEqual(self.h._state['mode'], 'rekordbox_ax')

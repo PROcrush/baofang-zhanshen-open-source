@@ -266,6 +266,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if not .02 <= args.interval <= 5:
         parser.error("--interval 必须在 .02..5 秒内")
+    from app.live_activity import LiveActivity
+    activity = LiveActivity('Serato 现场播放观测')
+    activity.set_active(not args.once)
     reader = None
     next_attach = 0.
     try:
@@ -285,6 +288,8 @@ def main(argv=None) -> int:
                     reader.close()
                     reader = None
                 if reader is None:
+                    # Explicit disconnect is different from one busy sample.
+                    output["disconnected"] = True
                     next_attach = time.monotonic() + 2.
             print(json.dumps(output, ensure_ascii=False, allow_nan=False), flush=True)
             if args.output:
@@ -301,6 +306,7 @@ def main(argv=None) -> int:
     except (KeyboardInterrupt, BrokenPipeError):
         return 0
     finally:
+        activity.close()
         if reader is not None:
             reader.close()
 
